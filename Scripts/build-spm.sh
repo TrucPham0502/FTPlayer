@@ -1,7 +1,7 @@
 #!/bin/bash
 # Release FTPlayer as a Swift Package:
-#   build FTPlayer.xcframework -> zip -> write url/checksum into Package.swift
-#   -> commit Package.swift -> tag <version> -> push branch + tag -> upload zip to the GitHub Release.
+#   build FTPlayer.xcframework -> zip -> write url/checksum into Package.swift and FTPlayer.podspec
+#   -> commit both -> tag <version> -> push branch + tag -> upload zip to the GitHub Release.
 # Usage: ./Scripts/build-spm.sh <version>   (e.g. 1.0.0)
 # Set FTPLAYER_SPM_YES=1 to skip the confirmation before pushing.
 set -euo pipefail
@@ -29,23 +29,28 @@ mkdir -p "$OUTPUT_DIR"
 (cd "$OUTPUT_DIR" && ditto -c -k --sequesterRsrc --keepParent FTPlayer.xcframework FTPlayer.xcframework.zip)
 CHECKSUM="$(swift package compute-checksum "$ZIP")"
 URL="$REPOSITORY_URL/releases/download/$VERSION/FTPlayer.xcframework.zip"
-python3 - "$ROOT/Package.swift" "$URL" "$CHECKSUM" <<'EOF'
+python3 - "$ROOT/Package.swift" "$ROOT/FTPlayer.podspec" "$VERSION" "$URL" "$CHECKSUM" <<'EOF'
 import re, sys
-path, url, checksum = sys.argv[1:]
-text = open(path).read()
-text, urls = re.subn(r'url: "[^"]*"', f'url: "{url}"', text)
-text, sums = re.subn(r'checksum: "[^"]*"', f'checksum: "{checksum}"', text)
-if urls != 1 or sums != 1:
-    sys.exit("Package.swift must contain exactly one binaryTarget url and checksum")
-open(path, "w").write(text)
+package, podspec, version, url, checksum = sys.argv[1:]
+def update(path, replacements):
+    text = open(path).read()
+    for pattern, value in replacements:
+        text, count = re.subn(pattern, value, text)
+        if count != 1:
+            sys.exit(f"{path}: expected exactly one match for {pattern}")
+    open(path, "w").write(text)
+# The SPM checksum is the SHA-256 of the zip, so CocoaPods uses the same value.
+update(package, [(r'url: "[^"]*"', f'url: "{url}"'), (r'checksum: "[^"]*"', f'checksum: "{checksum}"')])
+update(podspec, [(r's\.version(\s*)= "[^"]*"', rf's.version\g<1>= "{version}"'),
+                 (r':http => "[^"]*"', f':http => "{url}"'), (r':sha256 => "[^"]*"', f':sha256 => "{checksum}"')])
 EOF
 echo "Built SPM zip: $ZIP"
 echo "Checksum: $CHECKSUM"
 
-git add Package.swift
+git add Package.swift FTPlayer.podspec
 git commit -m "Release FTPlayer $VERSION"
 git tag "$VERSION"
-echo "Committed Package.swift and tagged $VERSION locally."
+echo "Committed Package.swift + FTPlayer.podspec and tagged $VERSION locally."
 
 if [[ "${FTPLAYER_SPM_YES:-}" != "1" ]]; then
   read -r -p "Push $BRANCH and tag $VERSION to $REMOTE and upload the zip to GitHub Release $VERSION? [y/N] " ANSWER

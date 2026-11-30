@@ -87,14 +87,28 @@ Phát hành version mới:
 
 Script kiểm tra trước khi build: version dạng `X.Y.Z` (không có `v`), working tree sạch, tag chưa
 tồn tại ở local lẫn remote, `gh` đã đăng nhập. Sau đó build SDK bằng `build-sdk.sh`, nén thành
-`build/spm/<version>/FTPlayer.xcframework.zip`, ghi `url`/`checksum` vào `Package.swift`, commit
-`Package.swift`, tạo tag, rồi hỏi xác nhận trước khi push branch + tag và upload zip lên GitHub Release.
+`build/spm/<version>/FTPlayer.xcframework.zip`, ghi `url`/`checksum` vào `Package.swift` và
+`version`/`:http`/`:sha256` vào `FTPlayer.podspec`, commit hai file đó, tạo tag, rồi hỏi xác nhận trước khi push branch + tag và upload zip lên GitHub Release.
 Trả lời khác `y` thì dừng ở local và in lệnh để push/upload sau hoặc hoàn tác. `FTPLAYER_SPM_YES=1` bỏ
 qua câu hỏi (dùng cho CI).
 
 Không sửa tay `url`/`checksum` và không build lại version đã upload: mỗi lần build zip có checksum khác.
 Bản đã phát hành có lỗi thì ra version mới. Repo private thì Xcode cần đăng nhập GitHub (hoặc
 `~/.netrc`) để tải zip.
+
+### CocoaPods
+
+`FTPlayer.podspec` dùng chung file zip trên GitHub Release với SPM (SHA-256 của zip chính là
+checksum SPM), nên `build-spm.sh` phát hành cho cả hai. Podspec chưa đưa lên trunk; app trỏ thẳng tới
+podspec theo tag:
+
+```ruby
+pod 'FTPlayer', :podspec => 'https://raw.githubusercontent.com/TrucPham0502/FTPlayer/<version>/FTPlayer.podspec'
+```
+
+Không có slice Simulator x86_64, nên podspec loại `x86_64` khỏi build Simulator của pod và của app
+(`EXCLUDED_ARCHS[sdk=iphonesimulator*]`). Kiểm tra podspec trước khi phát hành:
+`pod spec lint FTPlayer.podspec --allow-warnings`.
 
 Script đóng gói kiểm tra một consumer độc lập bằng cả module nhị phân và interface public/private trên iPhone và Simulator, dùng language mode mặc định của compiler. Không giới hạn danh sách phiên bản; `--languages` chuyển mode được yêu cầu cho compiler kiểm tra. Ví dụ kiểm tra thêm hai mode được toolchain hiện tại hỗ trợ:
 
