@@ -12,7 +12,7 @@ let package = Package(
         .binaryTarget(
             name: "FTPlayer",
             url: "https://github.com/TrucPham0502/FTPlayer/releases/download/1.0.0/FTPlayer.xcframework.zip",
-            checksum: "d1498b7a0af645c36b361e627e9a5a6547ba384621f017ac25594802f4802472"
+            checksum: "17297b1741506e8af46a7f64ddadd43b7a9c71a54d114b90df8868236bb9355f"
         )
     ]
 )
