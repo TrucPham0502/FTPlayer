@@ -73,6 +73,29 @@ Script không ghi đè output đã tồn tại; có thể truyền đường d�
 
 Kéo `SDK/build/FTPlayer.xcframework` vào app, chọn **Embed & Sign**. FFmpeg đã link trong SDK; app chỉ cần import FTPlayer, không phải thêm các FFmpeg framework.
 
+### Swift Package Manager
+
+`Package.swift` ở gốc repo khai báo product `FTPlayer` là binary target trỏ tới file zip của
+XCFramework trên GitHub Release. App thêm bằng Xcode → **File → Add Package Dependencies…**, nhập
+URL repo và chọn version (tag). Package chỉ có iPhone arm64 và Simulator arm64 như gói XCFramework.
+
+Phát hành version mới:
+
+```sh
+./Scripts/build-spm.sh 1.0.0
+```
+
+Script kiểm tra trước khi build: version dạng `X.Y.Z` (không có `v`), working tree sạch, tag chưa
+tồn tại ở local lẫn remote, `gh` đã đăng nhập. Sau đó build SDK bằng `build-sdk.sh`, nén thành
+`build/spm/<version>/FTPlayer.xcframework.zip`, ghi `url`/`checksum` vào `Package.swift`, commit
+`Package.swift`, tạo tag, rồi hỏi xác nhận trước khi push branch + tag và upload zip lên GitHub Release.
+Trả lời khác `y` thì dừng ở local và in lệnh để push/upload sau hoặc hoàn tác. `FTPLAYER_SPM_YES=1` bỏ
+qua câu hỏi (dùng cho CI).
+
+Không sửa tay `url`/`checksum` và không build lại version đã upload: mỗi lần build zip có checksum khác.
+Bản đã phát hành có lỗi thì ra version mới. Repo private thì Xcode cần đăng nhập GitHub (hoặc
+`~/.netrc`) để tải zip.
+
 Script đóng gói kiểm tra một consumer độc lập bằng cả module nhị phân và interface public/private trên iPhone và Simulator, dùng language mode mặc định của compiler. Không giới hạn danh sách phiên bản; `--languages` chuyển mode được yêu cầu cho compiler kiểm tra. Ví dụ kiểm tra thêm hai mode được toolchain hiện tại hỗ trợ:
 
 ```sh
