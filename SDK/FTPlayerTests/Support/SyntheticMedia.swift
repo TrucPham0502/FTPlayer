@@ -37,6 +37,8 @@ enum SyntheticMedia {
         var audio: Audio? = Audio()
         /// Audio stops here while video continues; 0 keeps a declared audio track without packets.
         var audioDuration: Double?
+        /// Audio PTS minus video PTS: positive delays audio, negative delays video.
+        var audioOffset: Double = 0
         var muxerOptions: [String: String] = [:]
     }
 
@@ -83,6 +85,8 @@ enum SyntheticMedia {
         if let v = spec.video { video = try Encoder(video: v, output: output, globalHeader: globalHeader) }
         if let a = spec.audio { audio = try Encoder(audio: a, output: output, globalHeader: globalHeader) }
         defer { video?.close(); audio?.close() }
+        video?.timestampOffset = max(0, -spec.audioOffset)
+        audio?.timestampOffset = max(0, spec.audioOffset)
 
         if output.pointee.oformat.pointee.flags & AVFMT_NOFILE == 0 {
             try check(avio_open(&output.pointee.pb, url.path, AVIO_FLAG_WRITE), "open file")
@@ -98,8 +102,8 @@ enum SyntheticMedia {
         var audioSample: Int64 = 0
         // Feed the encoders in timestamp order so the muxer receives interleaved packets.
         while true {
-            let videoTime = video.map { _ in Double(videoIndex) / Double(spec.video!.fps) } ?? .infinity
-            let audioTime = audio.map { _ in Double(audioSample) / Double(spec.audio!.sampleRate) } ?? .infinity
+            let videoTime = video.map { Double(videoIndex) / Double(spec.video!.fps) + $0.timestampOffset } ?? .infinity
+            let audioTime = audio.map { Double(audioSample) / Double(spec.audio!.sampleRate) + $0.timestampOffset } ?? .infinity
             let videoDone = video == nil || videoIndex >= frameCount
             let audioDone = audio == nil || audioSample >= sampleCount
             if videoDone && audioDone { break }
@@ -120,6 +124,8 @@ enum SyntheticMedia {
         let stream: UnsafeMutablePointer<AVStream>
         let frame: UnsafeMutablePointer<AVFrame>
         let packet: UnsafeMutablePointer<AVPacket>
+        /// Seconds added to every muxed timestamp of this stream.
+        var timestampOffset: Double = 0
 
         init(video: Video, output: UnsafeMutablePointer<AVFormatContext>, globalHeader: Bool) throws {
             let name: String, format: AVPixelFormat
@@ -264,6 +270,11 @@ enum SyntheticMedia {
                 if result == FT_AVERROR_EOF || result == AVERROR(EAGAIN) { return }
                 try SyntheticMedia.check(result, "receive")
                 av_packet_rescale_ts(packet, context.pointee.time_base, stream.pointee.time_base)
+                if timestampOffset != 0 {
+                    let shift = Int64((timestampOffset / av_q2d(stream.pointee.time_base)).rounded())
+                    if packet.pointee.pts != Int64.min { packet.pointee.pts += shift }  // AV_NOPTS_VALUE
+                    if packet.pointee.dts != Int64.min { packet.pointee.dts += shift }
+                }
                 packet.pointee.stream_index = stream.pointee.index
                 try SyntheticMedia.check(av_interleaved_write_frame(output, packet), "write")
             }

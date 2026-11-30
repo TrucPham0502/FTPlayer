@@ -262,11 +262,14 @@ final class FixtureHTTPServer {
             connection.send(content: response, completion: .contentProcessed { _ in connection.cancel() })
             return
         }
-        if path == "/partial-audio-pressure.m3u8" {
+        let partialAudioPlaylists = ["/partial-audio-pressure.m3u8": "partial-audio.mp4",
+                                     "/partial-audio-late-pressure.m3u8": "partial-audio-late.mp4",
+                                     "/partial-audio-early-pressure.m3u8": "partial-audio-early.mp4"]
+        if let first = partialAudioPlaylists[path] {
             var playlist = "#EXTM3U\n#EXT-X-TARGETDURATION:30\n"
             for i in 0..<256 {
                 if i > 0 { playlist += "#EXT-X-DISCONTINUITY\n" }
-                playlist += "#EXTINF:30,\n\(i == 0 ? "partial-audio.mp4" : "empty-audio.mp4")?segment=\(i)\n"
+                playlist += "#EXTINF:30,\n\(i == 0 ? first : "empty-audio.mp4")?segment=\(i)\n"
             }
             playlist += "#EXT-X-ENDLIST\n"
             send(connection, status: 200, body: Data(playlist.utf8), head: method == "HEAD"); return

@@ -776,6 +776,64 @@ final class FTPlayerHTTPPlaybackTests: DecodeBackendTestCase {
     func testCacheNetworkStalledConnectionRetriesAfterReturn() throws { try checkNetworkReadRecovery(.stall) }
     func testCacheNetwork503WaitsAndResumesMissingRange() throws { try checkNetworkReadRecovery(.unavailable) }
 
+    func testReadFailureWhilePlayingBufferedMediaDoesNotUseStaleBufferingTimeout() throws {
+        // A read error long after the last rebuffer, with seconds of media still
+        // queued, must not end playback as "Buffering timeout": the timeout only
+        // measures time spent buffering.
+        let name = "sustained-h264-aac.mp4", url = try http(name)
+        let bytes = try Data(contentsOf: fixture(name)).count
+        // About 3x real time: RAM fills ahead, but the reader keeps using the socket
+        // instead of holding the whole file in kernel buffers before the drop.
+        server!.setBodyBytesPerSecond(max(1, bytes * 3 / 160))
+        let s = try start(url, cache: false, policy: .ffmpeg)
+        try assertPlayback(s)
+        let decoder = try XCTUnwrap(s.player.decoder)
+        // Short stand-in for the production 30-second timeout.
+        decoder.bufferingTimeout = 8
+        pump(decoder.bufferingTimeout + 0.5)
+        try require(s.failure == nil && !decoder.buffering, "Playback was not steady before the network loss")
+        try require(decoder.bufferedDuration >= 5, "Too little media queued: \(decoder.bufferedDuration)")
+        let queued = decoder.bufferedDuration, requests = server!.requests.count
+
+        server!.setNetworkMode(.disconnect, dropExistingConnections: true)
+        try require(until(15) { s.failure != nil || decoder.buffering }, "Reader never reached the network loss")
+        XCTAssertNil(s.failure, "Read failure with \(queued)s queued ended playback: \(String(describing: s.failure))")
+        XCTAssertGreaterThan(server!.requests.count, requests, "No reconnect attempt reached the server")
+
+        let frames = s.sink.frames
+        server!.setBodyBytesPerSecond(nil)
+        server!.setNetworkMode(.online)
+        try require(until(15) { s.sink.frames > frames + 30 && !decoder.buffering || s.failure != nil },
+                    "Playback did not resume after the network returned")
+        XCTAssertNil(s.failure)
+    }
+
+    func testReadFailureTimesOutOnlyAfterBufferingForTimeout() throws {
+        let name = "sustained-h264-aac.mp4", url = try http(name)
+        // Keep the queued media short and the file out of kernel socket buffers.
+        server!.setBodyBytesPerSecond(max(1, try Data(contentsOf: fixture(name)).count * 3 / 160))
+        let s = try start(url, cache: false, policy: .ffmpeg)
+        try assertPlayback(s)
+        let decoder = try XCTUnwrap(s.player.decoder)
+        decoder.bufferingTimeout = 2
+        pump(decoder.bufferingTimeout + 0.5)
+        try require(s.failure == nil && !decoder.buffering, "Playback was not steady before the network loss")
+
+        server!.setNetworkMode(.disconnect, dropExistingConnections: true)
+        var bufferingSince: TimeInterval?
+        try require(until(60) {
+            if bufferingSince == nil, decoder.buffering { bufferingSince = ProcessInfo.processInfo.systemUptime }
+            return s.failure != nil
+        }, "Permanent network loss never timed out")
+        let failedAt = ProcessInfo.processInfo.systemUptime
+        let error = try XCTUnwrap(s.failure as NSError?)
+        XCTAssertEqual(error.domain, "FTDecoder"); XCTAssertEqual(error.code, -3)
+        XCTAssertEqual(s.finished, 0, "Network loss was reported as the end of the video")
+        let since = try XCTUnwrap(bufferingSince, "Timed out without buffering first")
+        XCTAssertGreaterThanOrEqual(failedAt - since, decoder.bufferingTimeout - 0.1, "Timed out before buffering for the timeout")
+        XCTAssertEqual(s.player.state, .failed)
+    }
+
     private func checkOfflineCachedVideoAndRecovery(policy: FTVideoDecodingPolicy, mode: FixtureHTTPServer.NetworkMode, filename: String = "photoprism-tsu-hevc.mp4") throws {
         let url = try http(filename)
         let original = try Data(contentsOf: fixture(filename))

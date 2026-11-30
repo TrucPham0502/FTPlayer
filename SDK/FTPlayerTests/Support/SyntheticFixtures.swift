@@ -40,6 +40,9 @@ extension SyntheticMedia {
         try write(Spec(video: slow, audioDuration: 0, muxerOptions: ["movflags": "frag_custom"]),
                   to: root.appendingPathComponent("empty-audio.mp4"))
         try write(Spec(video: slow, audioDuration: 3), to: root.appendingPathComponent("partial-audio.mp4"))
+        // The same 3 s of audio placed 1.5 s after / before the video timeline.
+        try write(Spec(video: slow, audioDuration: 3, audioOffset: 1.5), to: root.appendingPathComponent("partial-audio-late.mp4"))
+        try write(Spec(video: slow, audioDuration: 3, audioOffset: -1.5), to: root.appendingPathComponent("partial-audio-early.mp4"))
         try write(Spec(video: slow), to: root.appendingPathComponent("audio-present.mp4"))
 
         // 60 fps TS VOD: three 10 s segments, one GOP each.

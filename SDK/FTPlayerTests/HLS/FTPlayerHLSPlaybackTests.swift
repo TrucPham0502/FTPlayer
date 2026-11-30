@@ -53,6 +53,37 @@ final class FTPlayerHLSPlaybackTests: MediaTestCase {
         s.stop()
     }
 
+    func testAudioEndingMidStreamDoesNotHoldBuffering() throws {
+        try checkAudioEndingMidStream("partial-audio-pressure.m3u8", first: "partial-audio.mp4")
+    }
+
+    func testAudioEndingMidStreamLateAudioDoesNotHoldBuffering() throws {
+        try checkAudioEndingMidStream("partial-audio-late-pressure.m3u8", first: "partial-audio-late.mp4")
+    }
+
+    func testAudioEndingMidStreamEarlyAudioDoesNotHoldBuffering() throws {
+        try checkAudioEndingMidStream("partial-audio-early-pressure.m3u8", first: "partial-audio-early.mp4")
+    }
+
+    private func checkAudioEndingMidStream(_ playlist: String, first: String) throws {
+        // Camera HLS: one period carries audio for its first seconds, later periods
+        // declare audio without packets. Throttled delivery keeps the reader away from
+        // EOF and the RAM budget, so only demuxed video can show that audio has ended.
+        // Variants offset audio 1.5 s after / before video; detection must not depend on it.
+        let partial = try Data(contentsOf: fixture(first)).count
+        let empty = try Data(contentsOf: fixture("empty-audio.mp4")).count
+        let source = try http(playlist)
+        // About 4x realtime after the first period: ahead of playback, far from EOF.
+        server?.setBodyBytesPerSecond(empty * 4 / 30, initialBurstBytes: 2 * partial + 4 * empty + 64 * 1024)
+        let s = try start(source, cache: false, policy: .ffmpeg)
+        try require(until(8) { s.sink.frames > 0 || s.failure != nil }, "No first video frame")
+        // Audio ends by 4.5 s in every variant; video continues for 30 s per period.
+        let passed = until(12) { s.player.currentTime > 7 || s.failure != nil }
+        XCTAssertTrue(passed, "Playback held after audio ended: \(s.player.decoder?.diagnosticSnapshot ?? "closed")")
+        XCTAssertNil(s.failure)
+        s.stop()
+    }
+
     func testEmptyAudioTrackHLSStartsCached() throws { try checkEmptyAudioTrackHLS(cache: true) }
     func testEmptyAudioTrackHLSStartsWithoutCache() throws { try checkEmptyAudioTrackHLS(cache: false) }
 
@@ -151,6 +182,27 @@ final class FTPlayerHLSPlaybackTests: MediaTestCase {
         XCTAssertEqual(s.finished, 1)
         XCTAssertGreaterThanOrEqual(s.sink.lastPresentationTime, 29)
         XCTAssertGreaterThanOrEqual(s.player.currentTime, 29.8)
+        XCTAssertNil(s.failure)
+    }
+
+    func testEmptyAudioGapClockSurvivesInterpolationReset() throws {
+        // Camera HLS: declared audio track without packets. fetchAudioFrame evaluates the
+        // video-bridged gap twice; when the decoded video queue dips between those checks it
+        // takes the no-PCM path and resets interpolation. That must hold the current position,
+        // not return the clock to the last buffering anchor (observed: 118.9s -> 88.9s).
+        let s = try start(http("empty-audio-hls.m3u8"), cache: false, policy: .ffmpeg)
+        try require(until(8) { s.player.currentTime > 4 || s.failure != nil },
+                    "Empty audio HLS did not advance: \(s.player.decoder?.diagnosticSnapshot ?? "closed")")
+        let decoder = try XCTUnwrap(s.player.decoder)
+        let clock = try XCTUnwrap(decoder.playbackClock as? FTAudioMasterClock)
+        let before = clock.currentTime
+        clock.resetInterpolation()
+        let after = clock.currentTime
+        var lowest = s.player.currentTime
+        let end = Date().addingTimeInterval(0.5)
+        while Date() < end { pump(0.02); lowest = min(lowest, s.player.currentTime) }
+        XCTAssertGreaterThan(after, before - 0.2, "Reset rewound the gap clock: \(clock.rateDiagnosticFields)")
+        XCTAssertGreaterThan(lowest, before - 0.2, "Progress rewound after reset: \(decoder.diagnosticSnapshot)")
         XCTAssertNil(s.failure)
     }
 

@@ -33,6 +33,11 @@ public enum FTPlayerSDKConfiguration {
         static let fullPacketQueuePollInterval: TimeInterval = 0.1
         static let pausedPacketQueuePollInterval: TimeInterval = 0.5
         static let readFailureRetryInterval: TimeInterval = 1
+        /// EOF right after a read-failure reseek is trusted only this close to the media end.
+        static let readRecoveryEndWindow: TimeInterval = 1
+        /// Video media read (in file order) with no audio packet after it, before the
+        /// source audio counts as ended and ready video may bridge the remaining PCM.
+        static let audioSourceEndVideoSpan: TimeInterval = 2
         static let maximumVideoWorkPerTick = 240
         static let maximumAudioPrerollFramesPerCallback = 512
         static let rateRecoveryThreshold: Float = 8

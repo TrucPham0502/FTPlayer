@@ -99,6 +99,16 @@ final class FTAudioMasterClock: FTPlaybackClock {
         _isPaused = paused
     }
 
+    /// Moves elapsed interpolation into the anchor without changing the current time.
+    /// A later resetInterpolation() then holds here instead of an older anchor.
+    func commitInterpolation() {
+        lock.lock(); defer { lock.unlock() }
+        guard !_isPaused else { return }
+        let now = wallTime()
+        _lastAudioPTS += (now - _lastAudioWallTime) * Double(_rate)
+        _lastAudioWallTime = now
+    }
+
     func resetInterpolation() {
         lock.lock(); defer { lock.unlock() }
         _lastAudioWallTime = wallTime()

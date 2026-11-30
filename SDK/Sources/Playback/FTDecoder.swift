@@ -53,6 +53,8 @@ class FTDecoder: NSObject {
     private let loadControlLock = NSLock()
     private static let packetBufferLimit = FTPlayerSDKConfiguration.Playback.packetBufferBytes
     @Atomic private var packetCapacityLimited = false
+    /// The demuxer has read audioSourceEndVideoSpan of video since the last audio packet.
+    @Atomic private var audioSourceEnded = false
     var loadControlDiagnostics: [String:Int64] {
         loadControlLock.withLock {
             ["minimumMediaMilliseconds":Int64(packetLoadControl.configuration.minimumDuration(rate:playbackRate)*1000),
@@ -479,6 +481,9 @@ class FTDecoder: NSObject {
     }
 
     private func hasBufferingTimedOut() -> Bool {
+        // The watchdog starts when buffering starts. A read failure while queued
+        // media is still playing is retried; it times out only once buffering.
+        guard buffering else { return false }
         let target = seekPreroll.videoTarget
         // Software decoding a long/high-resolution GOP can take longer than
         // the timeout. Advancing preroll PTS is progress even before the first
@@ -496,6 +501,17 @@ class FTDecoder: NSObject {
         audioDecoder?.flush()
         reading = true
         var finished = false
+        // Position of the reseek after a read failure, until a packet is read.
+        var readRecoveryPosition: TimeInterval?
+        // Video timestamps read so far, and where the last audio packet fell among them.
+        // Comparing video with video in file order does not depend on the A/V offset.
+        var videoReadEnd: TimeInterval?
+        var videoReadAtLastAudio: TimeInterval?
+        func resetAudioSourceEnd() {
+            videoReadEnd = nil
+            videoReadAtLastAudio = nil
+            audioSourceEnded = false
+        }
         
         while !finished {
             var packet = av_packet_alloc()
@@ -511,6 +527,8 @@ class FTDecoder: NSObject {
                 _systemClockAnchored = false
                 _systemClockAnchorTarget = capturedSeekTime
                 endOfFile = false
+                readRecoveryPosition = nil
+                resetAudioSourceEnd()
                 packetCapacityLimited = false
                 playbackFinished = false
                 buffering = true
@@ -552,6 +570,7 @@ class FTDecoder: NSObject {
                 if formatContext?.selectAudioTrackIndex(selectAudioTrackIndex) == nil {
                     audioDecoder?.destroy()
                     audioDecoder = FTAudioDecoder.decoder(codecContext: formatContext!.audioCodecContext!, timebase: formatContext!.audioTimebase, delegate: self)
+                    resetAudioSourceEnd()
                     if !playbackFinished {
                         seek(to: audioTimeClock)
                     }
@@ -601,7 +620,13 @@ class FTDecoder: NSObject {
                 if let failure = formatContext?.error {
                     error = failure; delegateErrorCallback(); finished = true; break
                 }
-                if result == FT_AVERROR_EOF {
+                // A native HTTP reseek whose reconnect hits a closed socket makes
+                // the MP4 demuxer report EOF. Before the media end, that is still
+                // the network failure being retried, not the end of playback.
+                let failedRecovery = readRecoveryPosition.map {
+                    duration > 0 && $0 < duration - FTPlayerSDKConfiguration.Playback.readRecoveryEndWindow
+                } ?? false
+                if result == FT_AVERROR_EOF && !failedRecovery {
                     endOfFile = true
                     videoDecoder?.endOfFile = true
                     // EOF can arrive after the last buffer-duration update. Release
@@ -626,10 +651,13 @@ class FTDecoder: NSObject {
                 audioDecoder?.flush()
                 videoDecoder?.flush()
                 formatContext?.seekFile(withFFTimebase: retryPosition)
+                readRecoveryPosition = retryPosition
+                resetAudioSourceEnd()
                 updateBufferedDurationByAudio()
                 updateBufferedDurationByVideo()
                 continue
             }
+            readRecoveryPosition = nil
             if !reportedFirstPacket {
                 reportedFirstPacket = true
                 delegate?.decoder(self, didChangePreparationState: .firstPacketRead)
@@ -642,9 +670,22 @@ class FTDecoder: NSObject {
                     reportedFirstVideoPacket = true
                     delegate?.decoder(self, didChangePreparationState: .decodingFirstFrame)
                 }
+                if let pointee = packet?.pointee, let timebase = formatContext?.videoTimebase, timebase > 0 {
+                    let timestamp = pointee.pts != FT_AV_NOPTS_VALUE ? pointee.pts : pointee.dts
+                    if timestamp != FT_AV_NOPTS_VALUE {
+                        let time = Double(timestamp) * timebase
+                        let end = max(videoReadEnd ?? time, time)
+                        let anchor = videoReadAtLastAudio ?? time
+                        videoReadEnd = end
+                        videoReadAtLastAudio = anchor
+                        audioSourceEnded = end - anchor >= FTPlayerSDKConfiguration.Playback.audioSourceEndVideoSpan
+                    }
+                }
                 videoDecoder?.putPacket(packet)
                 updateBufferedDurationByVideo()
             } else if streamIndex == audioIdx {
+                videoReadAtLastAudio = videoReadEnd
+                audioSourceEnded = false
                 let audioMinimum = seekPreroll.audioTarget.map { $0.time - FTPlayerSDKConfiguration.Precision.seekPrerollTolerance }
                 let audioResult = audioDecoder?.putPacket(packet, minimumPresentationTime: audioMinimum) ?? -1
                 av_packet_free(&packet)
@@ -986,6 +1027,9 @@ class FTDecoder: NSObject {
                 // The audio renderer supplies silence when no PCM is returned.
                 // Keep interpolation through buffered video, preserving this
                 // audio track for packets that may arrive in later periods.
+                // Commit each callback: if video dips below the bridge threshold before
+                // the next one, the reset below must not return to the old anchor.
+                clock.commitInterpolation()
                 let position = min(duration, max(progress, clock.currentTime))
                 progress = position
                 audioTimeClockLock.withLock { _audioTimeClock = position }
@@ -1122,6 +1166,9 @@ class FTDecoder: NSObject {
     /// video still bridges the gap, so that PCM must not count as the playback buffer.
     private var videoBuffersAudioGap: Bool {
         if audioGapClockActive { return true }
+        // Source audio ended mid-stream: the last PCM cannot grow, so it must not
+        // hold buffering (it is not consumed while buffering) once video can bridge.
+        if formatContext?.audioEnable == true, audioSourceEnded, videoCanBridgeAudioGap { return true }
         guard formatContext?.audioEnable == true, currentAudioFrame == nil,
               let frame = audioDecoder?.peekFrame(), isHeldUntilDue(frame) else { return false }
         return videoCanBridgeAudioGap
