@@ -145,7 +145,7 @@ player.replaceVideo(with: URL(string: "https://your-server/another.mp4")!)
 // Khi đóng màn hình: bỏ strong reference để player deinit và dọn cache.
 ```
 
-Gọi API player/UI trên main thread. Đặt `player.delegate` theo kiểu `FTPlayerDeletegate` để nhận state, progress, buffering và error; tên được giữ như nguồn gốc. `useCache` mặc định false. Khi dùng cache, engine cache HTTP theo byte-range như nguồn gốc; cần server hỗ trợ Range. Đổi URL bằng `player.replaceVideo(with: newURL)` như Demo; cùng URL giữ cache, URL khác xoá cache cũ.
+Gọi API player/UI trên main thread. Đặt `player.delegate` theo kiểu `FTPlayerDeletegate` để nhận state, progress, buffering và error; tên được giữ như nguồn gốc. `useCache` mặc định nil (tự động): mỗi lần mở video, cache chỉ bật khi dung lượng trống ≥ `cacheMinimumFreeDiskBytes` (mặc định 1GB, app đặt được), dưới ngưỡng hoặc không đọc được dung lượng thì phát không cache và log warning. Đặt `true`/`false` để luôn bật/luôn tắt. Khi dùng cache, engine cache HTTP theo byte-range như nguồn gốc; cần server hỗ trợ Range. Đổi URL bằng `player.replaceVideo(with: newURL)` như Demo; cùng URL giữ cache, URL khác xoá cache cũ.
 
 ## Delegate state chuẩn bị và thông tin video
 

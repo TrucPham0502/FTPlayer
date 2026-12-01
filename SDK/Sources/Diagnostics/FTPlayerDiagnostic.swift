@@ -260,10 +260,19 @@ private enum DiagnosticRedaction {
 
 // Preserve the original engine's Console.log call sites.
 enum Console {
-    enum Level { case ERROR, INFO }
+    enum Level { case ERROR, WARNING, INFO }
     static func log(type: Level = .INFO, _ message: @autoclosure () -> String,
                     file: String = #fileID, line: Int = #line, function: String = #function) {
-        FTPlayerDiagnostic.shared.record(type == .ERROR ? "error" : "debug", "engine", message(),
+        let level: String
+        switch type {
+        case .ERROR: level = "error"
+        case .WARNING: level = "warning"
+        case .INFO: level = "debug"
+        }
+        // Warnings report conditions such as a full disk, where the diagnostic file
+        // may be disabled or unwritable; the unified log keeps them visible.
+        if type == .WARNING { NSLog("FTPlayer WARNING: %@", message()) }
+        FTPlayerDiagnostic.shared.record(level, "engine", message(),
             fields: ["file": file, "line": line, "function": function])
     }
 }

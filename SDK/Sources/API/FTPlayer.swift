@@ -217,6 +217,20 @@ public class FTPlayer : NSObject {
     }
     private(set) var cacheSession: (any PlaybackCacheSession)?
     private var stoppedCache: (fraction: Double, ranges: [FTPlayerCachedTimeRange], duration: TimeInterval, bytes: FTPlayerCacheProgress)?
+    /// Explicit `useCache` wins; otherwise cache only with enough free disk space.
+    func resolveCacheEnabled() -> Bool {
+        if let useCache { return useCache }
+        let threshold = cacheMinimumFreeDiskBytes
+        guard let free = components.availableCacheDiskBytes() else {
+            Console.log(type: .WARNING, "[Cache] auto: free disk space unknown, playing without cache")
+            return false
+        }
+        guard free >= threshold else {
+            Console.log(type: .WARNING, "[Cache] auto: free disk \(free) bytes below threshold \(threshold), playing without cache")
+            return false
+        }
+        return true
+    }
     func prepareCacheSession() throws -> any PlaybackCacheSession {
         if let session = cacheSession, !session.isClosed { return session }
         let session = try components.makeCacheSession()
@@ -415,7 +429,12 @@ public class FTPlayer : NSObject {
 
     /// HTTP file cache belongs to this player session. Stop/replay keeps it;
     /// replaceVideo(with: aDifferentURL) or deinit removes it.
-    public var useCache: Bool = FTPlayerSDKConfiguration.Playback.cacheEnabledByDefault { willSet { requireMainThread() } }
+    /// nil (default) decides each time a video opens: cache only when free disk space
+    /// is at least `cacheMinimumFreeDiskBytes`. true/false always/never cache.
+    public var useCache: Bool? { willSet { requireMainThread() } }
+
+    /// Free disk space required by automatic cache (`useCache == nil`). Default 1 GB.
+    public var cacheMinimumFreeDiskBytes: Int64 = FTPlayerSDKConfiguration.Cache.minimumFreeDiskBytes { willSet { requireMainThread() } }
 
     /// Set before opening a source. Defaults follow Media3 streaming time/size
     /// thresholds; this does not change the lifetime of the session disk cache.
@@ -489,6 +508,7 @@ public class FTPlayer : NSObject {
         beginPreparation()
         queuePreparation(.validatingSource)
         queuePreparation(.sourceValidated)
+        let useCache = resolveCacheEnabled()
         trace("replaceVideo cache=\(useCache)")
         startTelemetry()
         let session: (any PlaybackCacheSession)?
@@ -504,6 +524,8 @@ public class FTPlayer : NSObject {
         oldDecoder?.delegate = nil
         cleanAudio()
         cleanPlayer()
+        // Auto cache turned off by low disk: release the retained cache files too.
+        if self.useCache == nil, !useCache, let stale = cacheSession { cacheSession = nil; stale.close() }
         playing = true // Autoplay by default; an explicit pause while opening overrides it.
 
         let createNewDecoder = { [weak self] in
@@ -514,7 +536,7 @@ public class FTPlayer : NSObject {
                                     audioOutput: self.audioFormat)
 
             decoder.delegate = self
-            decoder.useCache = self.useCache
+            decoder.useCache = useCache
             decoder.loadControlConfiguration = self.loadControlConfiguration
             decoder.cacheSession = session
             decoder.cacheSessionRevision = session?.currentRevision

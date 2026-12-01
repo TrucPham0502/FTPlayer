@@ -179,6 +179,90 @@ final class FTPlayerControlTests: UnitTestCase {
         return (player, engine, audio, observer)
     }
 
+    // MARK: Automatic cache by free disk space
+
+    func testAutoCacheIsDefaultWithOneGigabyteThreshold() {
+        let player = FTPlayer(contentURL: nil)
+        XCTAssertNil(player.useCache)
+        XCTAssertEqual(player.cacheMinimumFreeDiskBytes, 1024 * 1024 * 1024)
+    }
+
+    func testAutoCacheEnabledWhenFreeDiskReachesThreshold() {
+        let (player, engine) = openCachePlayer(useCache: nil, freeDisk: 1024 * 1024 * 1024)
+        defer { player.stop() }
+        XCTAssertNotNil(player.cacheSession)
+        XCTAssertTrue(engine.useCache)
+    }
+
+    func testAutoCacheDisabledWhenFreeDiskBelowThreshold() {
+        let (player, engine) = openCachePlayer(useCache: nil, freeDisk: 1024 * 1024 * 1024 - 1)
+        defer { player.stop() }
+        XCTAssertNil(player.cacheSession)
+        XCTAssertFalse(engine.useCache)
+    }
+
+    func testAutoCacheDisabledWhenFreeDiskUnknown() {
+        let (player, engine) = openCachePlayer(useCache: nil, freeDisk: nil)
+        defer { player.stop() }
+        XCTAssertNil(player.cacheSession)
+        XCTAssertFalse(engine.useCache)
+    }
+
+    func testAutoCacheUsesAppThreshold() {
+        let mb: Int64 = 1024 * 1024
+        let (strict, strictEngine) = openCachePlayer(useCache: nil, freeDisk: 2048 * mb, threshold: 4096 * mb)
+        defer { strict.stop() }
+        XCTAssertFalse(strictEngine.useCache, "2 GB free is below a 4 GB app threshold")
+        let (loose, looseEngine) = openCachePlayer(useCache: nil, freeDisk: 200 * mb, threshold: 100 * mb)
+        defer { loose.stop() }
+        XCTAssertTrue(looseEngine.useCache, "200 MB free meets a 100 MB app threshold")
+    }
+
+    func testExplicitCacheSettingSkipsDiskCheck() {
+        let (forced, forcedEngine) = openCachePlayer(useCache: true, freeDisk: 0)
+        defer { forced.stop() }
+        XCTAssertTrue(forcedEngine.useCache)
+        let (disabled, disabledEngine) = openCachePlayer(useCache: false, freeDisk: 100 * 1024 * 1024 * 1024)
+        defer { disabled.stop() }
+        XCTAssertFalse(disabledEngine.useCache)
+        XCTAssertNil(disabled.cacheSession)
+    }
+
+    func testAutoCacheReleasesSessionWhenDiskDropsBeforeReplay() throws {
+        let gb: Int64 = 1024 * 1024 * 1024
+        var freeDisk: Int64? = 2 * gb
+        let engine = BoundaryEngine()
+        let player = FTPlayer(contentURL: URL(string: "https://example.invalid/video.mp4")!,
+                              components: BoundaryFactory(engine: engine, audio: BoundaryAudioOutput(), availableDiskBytes: { freeDisk }))
+        defer { player.stop() }
+        player.replaceVideo()
+        pump(0.05)
+        let session = try XCTUnwrap(player.cacheSession)
+        player.stop()
+        freeDisk = gb - 1
+        player.play()
+        pump(0.05)
+        XCTAssertFalse(engine.useCache)
+        XCTAssertNil(player.cacheSession)
+        XCTAssertTrue(session.isClosed, "Cache files must be released when the disk is low")
+    }
+
+    func testDefaultFactoryReportsFreeDiskSpace() throws {
+        let free = try XCTUnwrap(DefaultPlaybackComponentFactory().availableCacheDiskBytes(), "Automatic cache would always be off")
+        XCTAssertGreaterThan(free, 0)
+    }
+
+    private func openCachePlayer(useCache: Bool?, freeDisk: Int64?, threshold: Int64? = nil) -> (FTPlayer, BoundaryEngine) {
+        let engine = BoundaryEngine()
+        let player = FTPlayer(contentURL: URL(string: "https://example.invalid/video.mp4")!,
+                              components: BoundaryFactory(engine: engine, audio: BoundaryAudioOutput(), availableDiskBytes: { freeDisk }))
+        if let useCache { player.useCache = useCache }
+        if let threshold { player.cacheMinimumFreeDiskBytes = threshold }
+        player.replaceVideo()
+        pump(0.05)
+        return (player, engine)
+    }
+
     func testLegacyDelegateAccessorPreservesWeakOwnership() {
         final class Observer: FTPlayerDeletegate {}
         let player = FTPlayer(contentURL: nil)

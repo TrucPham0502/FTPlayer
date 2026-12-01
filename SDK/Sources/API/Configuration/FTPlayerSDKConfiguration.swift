@@ -11,7 +11,6 @@ public enum FTPlayerSDKConfiguration {
         static let maximumRate: Float = 16
         static let defaultVolume: Float = 1
         static let mutedByDefault = false
-        static let cacheEnabledByDefault = false
         static let decodingPolicy: FTVideoDecodingPolicy = .automatic
         static let startupWallBuffer: TimeInterval = 2
         static let maximumStartupMediaBuffer: TimeInterval = 10
@@ -162,6 +161,8 @@ public enum FTPlayerSDKConfiguration {
         static let progressFractionStep = 0.005
         static let playableRangeTolerance: TimeInterval = 0.05
         static let ringBufferCapacity = 8 * 1024 * 1024
+        /// Default free space required before automatic cache (`FTPlayer.useCache == nil`) is used.
+        static let minimumFreeDiskBytes: Int64 = 1024 * 1024 * 1024
         static let ringBufferWakeInterval: TimeInterval = 5
     }
 

@@ -169,10 +169,13 @@ final class BoundaryAudioOutput: PlaybackAudioOutput {
 struct BoundaryFactory: PlaybackComponentFactory {
     let engine: BoundaryEngine
     let audio: BoundaryAudioOutput
+    /// Free disk space reported to automatic cache; nil means the system cannot report it.
+    var availableDiskBytes: () -> Int64? = { nil }
     func makeDecoder(contentURL: URL, videoFormat: FTVideoFormat,
                      videoOutput: FTDecoderVideoOutput, audioOutput: FTDecoderAudioOutput) -> any PlaybackEngine { engine }
     func makeAudioOutput(source: any FTAudioFrameSource) -> any PlaybackAudioOutput { audio }
     func makeCacheSession() throws -> any PlaybackCacheSession { try FTPlaybackCacheSession() }
+    func availableCacheDiskBytes() -> Int64? { availableDiskBytes() }
 }
 
 final class PlayerObserver: FTPlayerDeletegate {

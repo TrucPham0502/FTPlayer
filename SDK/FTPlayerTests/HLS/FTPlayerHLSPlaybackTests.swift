@@ -315,13 +315,13 @@ final class FTPlayerHLSPlaybackTests: MediaTestCase {
         }
     }
 
-    func testIndependentHLSDefaultCacheClockNeverRewindsAcrossShortDeclaredPeriods() throws {
+    func testIndependentHLSUncachedClockNeverRewindsAcrossShortDeclaredPeriods() throws {
         // Each public fixture file is 30s, while EXTINF assigns only 16s to it.
         // Decode the file normally, but its extra PCM must not overlap the next
-        // period and move the audio master clock backwards. Leave useCache unset.
-        let s = try start(try http("independent-hls.m3u8"), cache: nil, policy: .ffmpeg)
+        // period and move the audio master clock backwards. Keep cache off.
+        let s = try start(try http("independent-hls.m3u8"), cache: false, policy: .ffmpeg)
         try assertPlayback(s)
-        XCTAssertFalse(s.player.useCache)
+        XCTAssertEqual(s.player.useCache, false)
         for rate in [Float(4), 16] {
             s.player.pause(); s.player.rate = rate
             var completed: Bool?
@@ -766,7 +766,7 @@ final class FTPlayerHLSPlaybackTests: MediaTestCase {
         }
     }
 
-    func testSeparateAudioMasterDistantSeekWithDefaultCache() throws { try checkSeparateAudioMasterDistantSeek(cache: nil) }
+    func testSeparateAudioMasterDistantSeekWithUncached() throws { try checkSeparateAudioMasterDistantSeek(cache: false) }
     func testSeparateAudioMasterDistantSeekWithCacheEnabled() throws { try checkSeparateAudioMasterDistantSeek(cache: true) }
     private func checkSeparateAudioMasterDistantSeek(cache: Bool?) throws {
         let s = try start(http("hls-master-audio/master.m3u8"), cache: cache)

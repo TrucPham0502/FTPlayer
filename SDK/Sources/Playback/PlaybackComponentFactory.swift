@@ -7,6 +7,8 @@ protocol PlaybackComponentFactory {
                      videoOutput: FTDecoderVideoOutput, audioOutput: FTDecoderAudioOutput) -> any PlaybackEngine
     func makeAudioOutput(source: any FTAudioFrameSource) -> any PlaybackAudioOutput
     func makeCacheSession() throws -> any PlaybackCacheSession
+    /// Free bytes on the cache volume, or nil when the system cannot report it.
+    func availableCacheDiskBytes() -> Int64?
 }
 
 struct DefaultPlaybackComponentFactory: PlaybackComponentFactory {
@@ -22,5 +24,11 @@ struct DefaultPlaybackComponentFactory: PlaybackComponentFactory {
 
     func makeCacheSession() throws -> any PlaybackCacheSession {
         try FTPlaybackCacheSession()
+    }
+
+    func availableCacheDiskBytes() -> Int64? {
+        // Important-usage capacity includes space the system can purge for the app.
+        let volume = URL(fileURLWithPath: NSHomeDirectory())
+        return (try? volume.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage
     }
 }

@@ -83,13 +83,13 @@ final class FTPlayerControlPlaybackTests: DecodeBackendTestCase {
     }
 
 
-    func testRateDropTransitionMP4H264DefaultCache() throws { try checkRateDropTransition("sample.mp4", cache: nil) }
+    func testRateDropTransitionMP4H264Uncached() throws { try checkRateDropTransition("sample.mp4", cache: false) }
     func testRateDropTransitionMP4H264Cached() throws { try checkRateDropTransition("sample.mp4", cache: true) }
-    func testRateDropTransitionMP4HEVCDefaultCache() throws { try checkRateDropTransition("sustained-hevc-aac.mp4", cache: nil) }
+    func testRateDropTransitionMP4HEVCUncached() throws { try checkRateDropTransition("sustained-hevc-aac.mp4", cache: false) }
     func testRateDropTransitionMP4HEVCCached() throws { try checkRateDropTransition("sustained-hevc-aac.mp4", cache: true) }
-    func testRateDropTransitionHLSH264DefaultCache() throws { try checkRateDropTransition("hls-ts/index.m3u8", cache: nil) }
+    func testRateDropTransitionHLSH264Uncached() throws { try checkRateDropTransition("hls-ts/index.m3u8", cache: false) }
     func testRateDropTransitionHLSH264Cached() throws { try checkRateDropTransition("hls-ts/index.m3u8", cache: true) }
-    func testRateDropTransitionHLSHEVCDefaultCache() throws { try checkRateDropTransition("hls-hevc/index.m3u8", cache: nil) }
+    func testRateDropTransitionHLSHEVCUncached() throws { try checkRateDropTransition("hls-hevc/index.m3u8", cache: false) }
     func testRateDropTransitionHLSHEVCCached() throws { try checkRateDropTransition("hls-hevc/index.m3u8", cache: true) }
 
     private func checkRateDropTransition(_ path: String, cache: Bool?) throws {
@@ -173,13 +173,13 @@ final class FTPlayerControlPlaybackTests: DecodeBackendTestCase {
         }
     }
 
-    func testRateResetAfterSeekBurstMP4H264DefaultCache() throws { try checkRateResetAfterSeekBurst("sample.mp4", cache: nil) }
+    func testRateResetAfterSeekBurstMP4H264Uncached() throws { try checkRateResetAfterSeekBurst("sample.mp4", cache: false) }
     func testRateResetAfterSeekBurstMP4H264Cached() throws { try checkRateResetAfterSeekBurst("sample.mp4", cache: true) }
-    func testRateResetAfterSeekBurstMP4HEVCDefaultCache() throws { try checkRateResetAfterSeekBurst("sustained-hevc-aac.mp4", cache: nil) }
+    func testRateResetAfterSeekBurstMP4HEVCUncached() throws { try checkRateResetAfterSeekBurst("sustained-hevc-aac.mp4", cache: false) }
     func testRateResetAfterSeekBurstMP4HEVCCached() throws { try checkRateResetAfterSeekBurst("sustained-hevc-aac.mp4", cache: true) }
-    func testRateResetAfterSeekBurstHLSH264DefaultCache() throws { try checkRateResetAfterSeekBurst("hls-ts/index.m3u8", cache: nil) }
+    func testRateResetAfterSeekBurstHLSH264Uncached() throws { try checkRateResetAfterSeekBurst("hls-ts/index.m3u8", cache: false) }
     func testRateResetAfterSeekBurstHLSH264Cached() throws { try checkRateResetAfterSeekBurst("hls-ts/index.m3u8", cache: true) }
-    func testRateResetAfterSeekBurstHLSHEVCDefaultCache() throws { try checkRateResetAfterSeekBurst("hls-hevc/index.m3u8", cache: nil) }
+    func testRateResetAfterSeekBurstHLSHEVCUncached() throws { try checkRateResetAfterSeekBurst("hls-hevc/index.m3u8", cache: false) }
     func testRateResetAfterSeekBurstHLSHEVCCached() throws { try checkRateResetAfterSeekBurst("hls-hevc/index.m3u8", cache: true) }
 
     private func checkRateResetAfterSeekBurst(_ path: String, cache: Bool?) throws {
@@ -189,7 +189,7 @@ final class FTPlayerControlPlaybackTests: DecodeBackendTestCase {
         let audio = try XCTUnwrap(s.player.audioManager)
         let hasAudio = decoder.audioEnable
         XCTAssertEqual(hasAudio, !path.hasPrefix("hls-hevc/"), "Expected A/V sources and an explicit video-only HEVC control")
-        if cache == nil { XCTAssertFalse(s.player.useCache); XCTAssertNil(s.player.cacheSession) }
+        if cache == false { XCTAssertEqual(s.player.useCache, false); XCTAssertNil(s.player.cacheSession) }
         for highRate in [Float(8), 12, 16] {
             for resetTiming in ["pending", "completed", "paused"] {
                 s.player.rate = highRate; s.player.play()
@@ -309,7 +309,7 @@ final class FTPlayerControlPlaybackTests: DecodeBackendTestCase {
     }
 
     func testUncachedAudioTailSeekKeepsLastPictureWhileDecodeIsStillBuffering() throws {
-        let s = try start(try http("delayed-eof/bad-pdt/index.m3u8"), cache: nil, policy: .ffmpeg)
+        let s = try start(try http("delayed-eof/bad-pdt/index.m3u8"), cache: false, policy: .ffmpeg)
         try assertPlayback(s)
         for rate in [Float(4), 16] {
             s.player.pause(); s.player.rate = rate
@@ -331,7 +331,7 @@ final class FTPlayerControlPlaybackTests: DecodeBackendTestCase {
     }
 
     func testTinyVideoRepeatedBackwardSeekPublishesANewPictureBeforeFinish() throws {
-        let s = try start(try fixture("tiny-hevc.mp4"), cache: nil, policy: .ffmpeg)
+        let s = try start(try fixture("tiny-hevc.mp4"), cache: false, policy: .ffmpeg)
         try require(until(2) { s.sink.frames > 0 }, "Tiny fixture did not start")
         for _ in 0..<40 {
             for target in [0.05, 0.0] {
@@ -355,7 +355,7 @@ final class FTPlayerControlPlaybackTests: DecodeBackendTestCase {
 
     func testAVFinishWaitsForLastPCMAndKeepsTerminalProgress() throws {
         for url in [try fixture("short-mpeg4-mp2.avi")] {
-            let s = try start(url, cache: nil, policy: .ffmpeg)
+            let s = try start(url, cache: false, policy: .ffmpeg)
             try assertPlayback(s)
             s.player.rate = 16
             try require(until(5) { s.finished == 1 }, "A/V input did not finish")
@@ -370,7 +370,7 @@ final class FTPlayerControlPlaybackTests: DecodeBackendTestCase {
 
 
     func testExplicitSeekAtFinishedStateThenImmediatePlayKeepsTarget() throws {
-        let s = try start(try fixture("short-mpeg4-mp2.avi"), cache: nil, policy: .ffmpeg)
+        let s = try start(try fixture("short-mpeg4-mp2.avi"), cache: false, policy: .ffmpeg)
         try assertPlayback(s)
         s.player.rate = 16
         try require(until(5) { s.finished == 1 }, "Short input did not finish")
@@ -387,7 +387,7 @@ final class FTPlayerControlPlaybackTests: DecodeBackendTestCase {
     }
 
     func testExplicitSeekFromFinishedClearsTerminalStateBeforeImmediatePlay() throws {
-        let s = try start(try fixture("short-mpeg4-mp2.avi"), cache: nil, policy: .ffmpeg)
+        let s = try start(try fixture("short-mpeg4-mp2.avi"), cache: false, policy: .ffmpeg)
         try assertPlayback(s)
         s.player.rate = 16
         try require(until(5) { s.finished > 0 }, "Short input did not finish")
@@ -1489,13 +1489,13 @@ private final class HighRateMainHeartbeat {
 
 /// Reentrant control: seek is called inside the public ready callback itself.
 final class FTPlayerReadySeekTests: DecodeBackendTestCase {
-    @objc func testReadySeekMP4H264DefaultCache() throws { try checkReadySeek("sustained-h264-aac.mp4", cache: nil) }
+    @objc func testReadySeekMP4H264Uncached() throws { try checkReadySeek("sustained-h264-aac.mp4", cache: false) }
     @objc func testReadySeekMP4H264Cached() throws { try checkReadySeek("sustained-h264-aac.mp4", cache: true) }
-    @objc func testReadySeekMP4HEVCDefaultCache() throws { try checkReadySeek("sustained-hevc-aac.mp4", cache: nil) }
+    @objc func testReadySeekMP4HEVCUncached() throws { try checkReadySeek("sustained-hevc-aac.mp4", cache: false) }
     @objc func testReadySeekMP4HEVCCached() throws { try checkReadySeek("sustained-hevc-aac.mp4", cache: true) }
-    @objc func testReadySeekHLSH264DefaultCache() throws { try checkReadySeek("hls-ts/index.m3u8", cache: nil) }
+    @objc func testReadySeekHLSH264Uncached() throws { try checkReadySeek("hls-ts/index.m3u8", cache: false) }
     @objc func testReadySeekHLSH264Cached() throws { try checkReadySeek("hls-ts/index.m3u8", cache: true) }
-    @objc func testReadySeekHLSHEVCDefaultCache() throws { try checkReadySeek("hls-hevc/index.m3u8", cache: nil) }
+    @objc func testReadySeekHLSHEVCUncached() throws { try checkReadySeek("hls-hevc/index.m3u8", cache: false) }
     @objc func testReadySeekHLSHEVCCached() throws { try checkReadySeek("hls-hevc/index.m3u8", cache: true) }
 
     private func checkReadySeek(_ source: String, cache: Bool?) throws {
@@ -1570,13 +1570,13 @@ extension DecodeBackendTestCase {
 }
 
 final class FTPlayerWeakNetworkRateTests: DecodeBackendTestCase {
-    @objc func testWeakNetworkH264DefaultCache() throws { try checkWeakNetwork("sustained-h264-aac.mp4", cache: nil) }
+    @objc func testWeakNetworkH264Uncached() throws { try checkWeakNetwork("sustained-h264-aac.mp4", cache: false) }
     @objc func testWeakNetworkH264Cached() throws { try checkWeakNetwork("sustained-h264-aac.mp4", cache: true) }
-    @objc func testWeakNetworkHEVCDefaultCache() throws { try checkWeakNetwork("sustained-hevc-aac.mp4", cache: nil) }
+    @objc func testWeakNetworkHEVCUncached() throws { try checkWeakNetwork("sustained-hevc-aac.mp4", cache: false) }
     @objc func testWeakNetworkHEVCCached() throws { try checkWeakNetwork("sustained-hevc-aac.mp4", cache: true) }
-    @objc func testWeakNetworkVideoOnlyDefaultCache() throws { try checkWeakNetwork("sustained-h264-video.mp4", cache: nil) }
+    @objc func testWeakNetworkVideoOnlyUncached() throws { try checkWeakNetwork("sustained-h264-video.mp4", cache: false) }
     @objc func testWeakNetworkVideoOnlyCached() throws { try checkWeakNetwork("sustained-h264-video.mp4", cache: true) }
-    @objc func testWeakNetworkHLSDefaultCache() throws { try checkWeakNetwork("independent-hls.m3u8", cache: nil) }
+    @objc func testWeakNetworkHLSUncached() throws { try checkWeakNetwork("independent-hls.m3u8", cache: false) }
     @objc func testWeakNetworkHLSCached() throws { try checkWeakNetwork("independent-hls.m3u8", cache: true) }
     @objc func testWeakNetworkHEVCStartsSlowWithAudioAhead() throws {
         try checkWeakNetwork("sustained-hevc-aac.mp4", cache: true, startsSlow: true)
