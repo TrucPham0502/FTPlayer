@@ -54,8 +54,20 @@ class CacheStore {
         guard offset >= 0, !data.isEmpty, offset <= Int64.max - Int64(data.count) else { return }
         queue.async(flags: .barrier) {
             guard let handle = self.writeHandle else { return }
-            handle.seek(toFileOffset: UInt64(offset))
-            handle.write(data)
+            if #available(iOS 13.4, *) {
+                // The legacy seek/write APIs raise an uncatchable ObjC exception on I/O errors (e.g. disk full).
+                do {
+                    try handle.seek(toOffset: UInt64(offset))
+                    try handle.write(contentsOf: data)
+                } catch {
+                    // Leave the range uncached so it is never served from disk.
+                    Console.log(type: .ERROR, "[Cache] write failed offset=\(offset) bytes=\(data.count) error=\(error)")
+                    return
+                }
+            } else {
+                handle.seek(toFileOffset: UInt64(offset))
+                handle.write(data)
+            }
             let newRange = CachedRange(start: offset, end: offset + Int64(data.count) - 1)
             self._cachedRanges.append(newRange)
             self._cachedRanges = self.mergeRanges(self._cachedRanges)
@@ -68,11 +80,24 @@ class CacheStore {
         // barrier: serialise with concurrent writes so seek+read is atomic
         queue.sync(flags: .barrier) {
             guard let handle = self.readHandle else { return }
-            let fileSize = handle.seekToEndOfFile()
-            guard UInt64(offset) + UInt64(length) <= fileSize else { return }
-            handle.seek(toFileOffset: UInt64(offset))
-            let data = handle.readData(ofLength: length)
-            result = data.count == length ? data : nil
+            let data: Data?
+            if #available(iOS 13.4, *) {
+                do {
+                    let fileSize = try handle.seekToEnd()
+                    guard UInt64(offset) + UInt64(length) <= fileSize else { return }
+                    try handle.seek(toOffset: UInt64(offset))
+                    data = try handle.read(upToCount: length)
+                } catch {
+                    Console.log(type: .ERROR, "[Cache] read failed offset=\(offset) bytes=\(length) error=\(error)")
+                    return
+                }
+            } else {
+                let fileSize = handle.seekToEndOfFile()
+                guard UInt64(offset) + UInt64(length) <= fileSize else { return }
+                handle.seek(toFileOffset: UInt64(offset))
+                data = handle.readData(ofLength: length)
+            }
+            result = data?.count == length ? data : nil
         }
         return result
     }
