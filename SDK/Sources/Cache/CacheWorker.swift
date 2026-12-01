@@ -237,7 +237,10 @@ class CacheWorker {
             streamingLoader.cancel()
             activeRange = nil
         }
-        if !demand, var control = loadControl {
+        // Without disk, bytes behind the reader are evicted. The load-control window
+        // starts at the playhead (behind the reader) and would re-download them.
+        let memoryOnly = cacheStore.isMemoryOnly
+        if !demand, !memoryOnly, var control = loadControl {
             let bytes = cacheStore.cachedRanges()
             var window = loadIndex.byteWindow(position:playbackPosition,duration:control.configuration.maximumBufferDuration)
             if !loadIndex.tracks.isEmpty {
@@ -276,7 +279,11 @@ class CacheWorker {
                 range.end = min(range.end,range.start+min(FTPlayerSDKConfiguration.Cache.bootstrapBytes-1,Int64.max-range.start))
             }
         }
-        guard demand || range.start - offset < bufferAheadBytes else { return }
+        // Read-ahead plus one request must fit the RAM window, so eviction only drops consumed bytes.
+        // Load control no longer sizes bufferAheadBytes here; HLS resources keep their smaller budget.
+        let memoryAhead = FTPlayerSDKConfiguration.Cache.memoryFallbackBytes - chunkSize
+        let aheadLimit = !memoryOnly ? bufferAheadBytes : loadControl == nil ? min(bufferAheadBytes, memoryAhead) : memoryAhead
+        guard demand || range.start - offset < aheadLimit else { return }
         startLocked(range)
     }
 
@@ -328,6 +335,18 @@ class CacheWorker {
             if !self.reportedInitialData && !data.isEmpty {
                 self.reportedInitialData = true
                 self.onPreparationState?(.receivingInitialData)
+            }
+            // HTTP 200 streams to EOF without backpressure. In RAM it would evict bytes the
+            // reader still needs; stop it and let refill resume once the reader catches up.
+            if self.cacheStore.isMemoryOnly,
+               offset + Int64(data.count) - self._currentOffset > FTPlayerSDKConfiguration.Cache.memoryFallbackBytes {
+                self.generation += 1
+                self.streamingLoader.cancel()
+                self.activeRange = nil
+                Console.log("[Cache] memory window full, pause transfer offset=\(offset) reader=\(self._currentOffset)")
+                self.condition.broadcast()
+                self.condition.unlock()
+                return
             }
             // Publish bytes to disk before waking a waiting reader or planning another range.
             self.cacheStore.write(data, at: offset)

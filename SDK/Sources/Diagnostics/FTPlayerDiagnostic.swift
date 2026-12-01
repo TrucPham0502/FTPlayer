@@ -138,7 +138,11 @@ public final class FTPlayerDiagnostic {
                 }
                 guard let handle = self.handle else { return }
                 if #available(iOS 13.4, *) { try handle.write(contentsOf: data) }
-                else { handle.write(data) }
+                else {
+                    // FileHandle.write(_:) raises an uncatchable exception on a full disk.
+                    let written = data.withUnsafeBytes { Darwin.write(handle.fileDescriptor, $0.baseAddress, $0.count) }
+                    if written != data.count { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
+                }
                 self.bytes += data.count
                 // Persist each record, including FFmpeg errors immediately preceding a crash.
                 try handle.synchronize()
@@ -260,10 +264,19 @@ private enum DiagnosticRedaction {
 
 // Preserve the original engine's Console.log call sites.
 enum Console {
-    enum Level { case ERROR, INFO }
+    enum Level { case ERROR, WARNING, INFO }
     static func log(type: Level = .INFO, _ message: @autoclosure () -> String,
                     file: String = #fileID, line: Int = #line, function: String = #function) {
-        FTPlayerDiagnostic.shared.record(type == .ERROR ? "error" : "debug", "engine", message(),
+        let level: String
+        switch type {
+        case .ERROR: level = "error"
+        case .WARNING: level = "warning"
+        case .INFO: level = "debug"
+        }
+        // Warnings report conditions such as a full disk, where the diagnostic file
+        // may be disabled or unwritable; the unified log keeps them visible.
+        if type == .WARNING { NSLog("FTPlayer WARNING: %@", message()) }
+        FTPlayerDiagnostic.shared.record(level, "engine", message(),
             fields: ["file": file, "line": line, "function": function])
     }
 }

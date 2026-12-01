@@ -162,6 +162,8 @@ public enum FTPlayerSDKConfiguration {
         static let progressFractionStep = 0.005
         static let playableRangeTolerance: TimeInterval = 0.05
         static let ringBufferCapacity = 8 * 1024 * 1024
+        /// RAM window per resource once the disk cache cannot be written (e.g. disk full).
+        static let memoryFallbackBytes: Int64 = 16 * 1024 * 1024
         static let ringBufferWakeInterval: TimeInterval = 5
     }
 

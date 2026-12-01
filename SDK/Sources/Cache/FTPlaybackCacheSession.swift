@@ -50,7 +50,11 @@ final class FTPlaybackCacheSession {
     var isClosed: Bool { lock.withLock { closed } }
     init() throws {
         directory = Self.processDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        do { try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true) }
+        catch {
+            // Disk full: stores created in this session fall back to RAM; playback still starts.
+            Console.log(type: .WARNING, "[CacheSession] cannot create directory, playing without disk cache: \(error.localizedDescription)")
+        }
         Console.log("[CacheSession] begin directory=\(directory.path)")
     }
     func makeWorker(videoURL: URL, revision expected: Int? = nil, knownFileSize: Int64? = nil, initialReadAheadBytes: Int64? = nil, onPreparationState: ((FTPlayerPreparationState) -> Void)? = nil, resourceRange: CachedRange? = nil) throws -> CacheWorker {

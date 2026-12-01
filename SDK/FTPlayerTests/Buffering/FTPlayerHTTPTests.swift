@@ -177,6 +177,94 @@ final class FTPlayerHTTPTests: UnitTestCase {
         XCTAssertTrue(transport.requests.isEmpty)
     }
 
+    // Disk full: a failed cache write must not crash; the written bytes stay readable.
+    func testCacheDiskWriteFailureKeepsBytesReadableWithoutCrash() throws {
+        let url = URL(fileURLWithPath: "/unit-cache-" + UUID().uuidString + ".bin")
+        let store = try CacheStore(videoURL: url, directory: isolatedCacheDirectory()); defer { store.closeHandles() }
+        store.setTotalFileSize(Int64(4 * cacheMB))
+        withFileSizeLimit(UInt64(cacheMB)) {
+            store.write(cachePattern(0, 2 * cacheMB), at: 0)
+            store.flush()
+        }
+        XCTAssertEqual(store.cachedByteCount(from: 0, maximum: 2 * cacheMB), 2 * cacheMB)
+        XCTAssertEqual(store.read(at: 0, length: 2 * cacheMB), cachePattern(0, 2 * cacheMB))
+    }
+
+    // Disk full during playback: reads continue past the memory window and a seek
+    // back to evicted bytes downloads them again instead of failing.
+    func testCacheDiskWriteFailurePlaybackContinuesWithoutCache() throws {
+        let url = URL(fileURLWithPath: "/unit-cache-" + UUID().uuidString + ".bin")
+        let size = 24 * cacheMB
+        let store = try CacheStore(videoURL: url, directory: isolatedCacheDirectory())
+        store.setTotalFileSize(Int64(size))
+        let transport = PatternCacheTransport(size: Int64(size)) { [weak self] in self?.cachePattern($0, $1) ?? Data() }
+        try withFileSizeLimit(UInt64(cacheMB)) {
+            let worker = CacheWorker(videoURL: url, cacheStore: store, loader: transport); defer { worker.close() }
+            let chunk = 256 * 1024
+            var bytes = [UInt8](repeating: 0, count: chunk)
+            func readNext() -> Data {
+                let offset = Int(worker.currentOffset)
+                let count = bytes.withUnsafeMutableBufferPointer { worker.readPacket(into: $0.baseAddress!, size: Int32(chunk)) }
+                XCTAssertGreaterThan(count, 0, "read failed at offset \(offset)")
+                let data = Data(bytes.prefix(max(0, Int(count))))
+                XCTAssertEqual(data, cachePattern(offset, data.count), "wrong bytes at offset \(offset)")
+                return data
+            }
+            var offset = 0
+            while offset < size {
+                let data = readNext()
+                guard !data.isEmpty else { XCTFail("read stalled at offset \(offset)"); break }
+                offset += data.count
+            }
+            XCTAssertEqual(offset, size)
+            let requestsBeforeSeek = transport.requests.count
+            XCTAssertEqual(worker.seekPacket(offset: 0, whence: 0), 0)
+            try require(!readNext().isEmpty, "seek back after disk failure returned no data")
+            XCTAssertGreaterThan(transport.requests.count, requestsBeforeSeek, "evicted bytes must be downloaded again")
+        }
+    }
+
+    /// An HTTP 200 server streams to EOF. In RAM-only mode the worker must pause the
+    /// transfer instead of evicting bytes the reader has not consumed yet.
+    func testCacheMemoryFallbackPausesFullBodyTransferAheadOfReader() throws {
+        let url = URL(fileURLWithPath: "/unit-cache-" + UUID().uuidString + ".bin")
+        let size = 24 * cacheMB, chunk = 256 * 1024
+        let store = try CacheStore(videoURL: url, directory: isolatedCacheDirectory())
+        store.setTotalFileSize(Int64(size))
+        let transport = PatternCacheTransport(size: Int64(size), supportsRange: false) { [weak self] in self?.cachePattern($0, $1) ?? Data() }
+        try withFileSizeLimit(0) {
+            let worker = CacheWorker(videoURL: url, cacheStore: store, loader: transport); defer { worker.close() }
+            var bytes = [UInt8](repeating: 0, count: chunk)
+            var consumed = 0
+            while consumed < chunk {
+                let count = bytes.withUnsafeMutableBufferPointer { worker.readPacket(into: $0.baseAddress!, size: Int32(chunk - consumed)) }
+                try require(count > 0, "read failed at offset \(consumed): \(count)")
+                consumed += Int(count)
+            }
+            XCTAssertTrue(store.isMemoryOnly)
+            let deadline = Date().addingTimeInterval(10)
+            while transport.isTransferring, Date() < deadline { Thread.sleep(forTimeInterval: 0.01) }
+            // Without the pause, each full-body transfer evicts unread bytes and refill restarts it forever.
+            XCTAssertFalse(transport.isTransferring, "transfer neither paused nor finished; requests=\(transport.requests.count)")
+            XCTAssertLessThanOrEqual(transport.requests.count, 2, "idle reader must not trigger re-downloads")
+            let next = Int64(chunk)
+            XCTAssertTrue(store.cachedRanges().contains { $0.start <= next && next <= $0.end }, "unread bytes were evicted: \(store.cachedRanges())")
+            XCTAssertEqual(store.read(at: next, length: chunk), cachePattern(chunk, chunk))
+        }
+    }
+
+    /// Simulates a full disk at the OS level: writes past `bytes` fail with EFBIG.
+    private func withFileSizeLimit<T>(_ bytes: UInt64, _ body: () throws -> T) rethrows -> T {
+        var original = rlimit()
+        getrlimit(RLIMIT_FSIZE, &original)
+        let originalSignal = signal(SIGXFSZ, SIG_IGN)
+        var limited = original
+        limited.rlim_cur = rlim_t(bytes)
+        setrlimit(RLIMIT_FSIZE, &limited)
+        defer { setrlimit(RLIMIT_FSIZE, &original); signal(SIGXFSZ, originalSignal) }
+        return try body()
+    }
+
     private func isolatedCacheDirectory() -> URL {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
@@ -287,6 +375,51 @@ final class FTPlayerHTTPTests: UnitTestCase {
                                     "Waker QoS \(callbackQoS.rawValue) is below the proxy's user-initiated wait")
     }
 
+}
+
+/// Serves deterministic bytes for each requested range on a background queue.
+private final class PatternCacheTransport: HTTPStreamingLoading {
+    var onData: ((Data, Int64) -> Void)?
+    var onFileSize: ((Int64) -> Void)?
+    var onComplete: ((Error?) -> Void)?
+    var onRangeSupport: ((Bool) -> Void)?
+    var onResponse: ((URL?) -> Void)?
+    var onActivity: (() -> Void)?
+    private let size: Int64
+    private let pattern: (Int, Int) -> Data
+    private let queue = DispatchQueue(label: "unit.pattern-transport")
+    private let lock = NSLock()
+    private var token = 0
+    private var recorded: [Int64] = []
+    var requests: [Int64] { lock.lock(); defer { lock.unlock() }; return recorded }
+    private let supportsRange: Bool
+    private var running = 0
+    /// True while a started transfer still delivers bytes.
+    var isTransferring: Bool { lock.withLock { running > 0 } }
+    /// `supportsRange: false` behaves like an HTTP 200 server: the body runs to EOF.
+    init(size: Int64, supportsRange: Bool = true, pattern: @escaping (Int, Int) -> Data) {
+        self.size = size; self.supportsRange = supportsRange; self.pattern = pattern
+    }
+    func start(from offset: Int64, to end: Int64?) {
+        lock.lock(); token += 1; running += 1; let current = token; recorded.append(offset); lock.unlock()
+        let last = supportsRange ? min(end ?? size - 1, size - 1) : size - 1, pattern = pattern
+        let onData = onData, onComplete = onComplete, onRangeSupport = onRangeSupport, supportsRange = supportsRange
+        queue.async { [weak self] in
+            defer { self?.lock.withLock { self?.running -= 1 } }
+            onRangeSupport?(supportsRange)
+            var position = offset
+            while position <= last {
+                guard let self, self.lock.withLock({ self.token == current }) else { return }
+                let count = Int(min(Int64(64 * 1024), last - position + 1))
+                onData?(pattern(Int(position), count), position)
+                position += Int64(count)
+            }
+            onComplete?(nil)
+        }
+    }
+    func getFileSize(completion: @escaping (Int64?) -> Void) { completion(size) }
+    func cancel() { lock.lock(); token += 1; lock.unlock() }
+    func invalidate() { cancel() }
 }
 
 /// No socket/session is created. Any attempted transfer is observable by the test.
