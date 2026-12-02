@@ -265,6 +265,34 @@ final class FTPlayerHTTPTests: UnitTestCase {
         return try body()
     }
 
+    func testCacheStoreReadFailureDoesNotCrash() throws {
+        let url = URL(fileURLWithPath: "/unit-cache-" + UUID().uuidString + ".bin")
+        let store = try CacheStore(videoURL: url, directory: isolatedCacheDirectory()); defer { store.closeHandles() }
+        let key = SHA256.hash(data: Data(url.absoluteString.utf8)).map { String(format: "%02x", $0) }.joined().prefix(32)
+        let data = cachePattern(0, 4096)
+        store.write(data, at: 0)
+        store.flush()
+        // A write-only descriptor makes read(2) fail with an I/O error.
+        let restore = try breakDescriptor(endingWith: "/cache_\(key).bin", mode: O_RDONLY, replacementMode: O_WRONLY)
+        XCTAssertNil(store.read(at: 0, length: data.count))
+        restore()
+        XCTAssertEqual(store.read(at: 0, length: data.count), data, "Store did not recover after a failed read")
+    }
+
+    /// Replaces the descriptor opened on `suffix` with `mode` by one opened with `replacementMode`.
+    /// Returns a closure that puts the original descriptor back.
+    private func breakDescriptor(endingWith suffix: String, mode: Int32, replacementMode: Int32) throws -> () -> Void {
+        var path = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+        let fd = try XCTUnwrap((Int32(0)..<Int32(getdtablesize())).first { fd in
+            fcntl(fd, F_GETPATH, &path) != -1 && String(cString: path).hasSuffix(suffix) && fcntl(fd, F_GETFL) & O_ACCMODE == mode
+        }, "Cache descriptor not found")
+        XCTAssertNotEqual(fcntl(fd, F_GETPATH, &path), -1)
+        let saved = dup(fd), replacement = open(path, replacementMode)
+        XCTAssertGreaterThanOrEqual(saved, 0); XCTAssertGreaterThanOrEqual(replacement, 0)
+        XCTAssertEqual(dup2(replacement, fd), fd); close(replacement)
+        return { XCTAssertEqual(dup2(saved, fd), fd); close(saved) }
+    }
+
     private func isolatedCacheDirectory() -> URL {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         addTeardownBlock { try? FileManager.default.removeItem(at: directory) }

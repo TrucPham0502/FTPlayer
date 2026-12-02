@@ -141,11 +141,24 @@ class CacheStore {
                 return
             }
             guard let handle = self.readHandle else { return }
-            let fileSize = handle.seekToEndOfFile()
-            guard UInt64(offset) + UInt64(length) <= fileSize else { return }
-            handle.seek(toFileOffset: UInt64(offset))
-            let data = handle.readData(ofLength: length)
-            result = data.count == length ? data : nil
+            let data: Data?
+            if #available(iOS 13.4, *) {
+                do {
+                    let fileSize = try handle.seekToEnd()
+                    guard UInt64(offset) + UInt64(length) <= fileSize else { return }
+                    try handle.seek(toOffset: UInt64(offset))
+                    data = try handle.read(upToCount: length)
+                } catch {
+                    Console.log(type: .ERROR, "[Cache] read failed offset=\(offset) bytes=\(length) error=\(error)")
+                    return
+                }
+            } else {
+                let fileSize = handle.seekToEndOfFile()
+                guard UInt64(offset) + UInt64(length) <= fileSize else { return }
+                handle.seek(toFileOffset: UInt64(offset))
+                data = handle.readData(ofLength: length)
+            }
+            result = data?.count == length ? data : nil
         }
         return result
     }
