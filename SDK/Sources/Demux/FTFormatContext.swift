@@ -686,6 +686,10 @@ class FTFormatContext {
     func readFrame(_ packet: UnsafeMutablePointer<AVPacket>?) -> Int32 {
         if independentNeedsReopen { return -Int32(EAGAIN) }
         let result = av_read_frame(formatContext, packet)
+        if result >= 0, let packet, startsAfterDeclaredEnd(packet) {
+            av_packet_unref(packet)
+            return FT_AVERROR_EOF
+        }
         // A canceled native HTTP read can report a successful partial packet.
         // It must not replace the full sample's size/flags in a seek index.
         if result >= 0, let packet, delegate?.formatContextNeedInterrupt(self) != true {
@@ -702,6 +706,21 @@ class FTFormatContext {
             return -Int32(EIO)
         }
         return result
+    }
+
+    /// MP4/MOV headers declare where the media ends. Camera recordings can carry
+    /// audio timestamped minutes past it, which would run the clock beyond duration.
+    private func startsAfterDeclaredEnd(_ packet: UnsafeMutablePointer<AVPacket>) -> Bool {
+        guard independentHLS == nil, !nativeHLS, let context = formatContext,
+              context.pointee.duration_estimation_method != AVFMT_DURATION_FROM_BITRATE,
+              let name = context.pointee.iformat?.pointee.name,
+              String(cString: name).split(separator: ",").contains("mov"),
+              duration > 0, duration < FTPlayerSDKConfiguration.Demux.maximumIndexedDuration,
+              let stream = context.pointee.streams[Int(packet.pointee.stream_index)] else { return false }
+        let timestamp = packet.pointee.pts != FT_AV_NOPTS_VALUE ? packet.pointee.pts : packet.pointee.dts
+        guard timestamp != FT_AV_NOPTS_VALUE else { return false }
+        let scale = Double(stream.pointee.time_base.num) / Double(stream.pointee.time_base.den)
+        return Double(timestamp) * scale - startTime >= duration + FTPlayerSDKConfiguration.Demux.declaredEndTolerance
     }
 
     func validateMP4RandomAccess(_ packet: UnsafeMutablePointer<AVPacket>) {

@@ -330,6 +330,39 @@ enum SyntheticMedia {
         try check(av_write_trailer(output), "trailer")
     }
 
+    /// Rewrites the version-0 mvhd/tkhd/mdhd durations of an MP4 to `seconds`
+    /// without touching samples, like camera files whose header ends before
+    /// their audio packets do.
+    static func declareMP4Duration(_ seconds: Double, in url: URL) throws {
+        var data = try Data(contentsOf: url)
+        var movieScale: UInt32 = 0
+        func read(_ offset: Int) -> UInt32 { data[offset..<offset + 4].reduce(0) { $0 << 8 | UInt32($1) } }
+        func write(_ value: UInt32, at offset: Int) {
+            for byte in 0..<4 { data[offset + byte] = UInt8(truncatingIfNeeded: value >> (24 - 8 * byte)) }
+        }
+        func walk(_ start: Int, _ end: Int) {
+            var offset = start
+            while offset + 8 <= end {
+                let size = Int(read(offset)), body = offset + 8
+                guard size >= 8, offset + size <= end else { return }
+                let type = String(decoding: data[offset + 4..<body], as: UTF8.self)
+                switch type {
+                case "moov", "trak", "mdia": walk(body, offset + size)
+                case "mvhd" where data[body] == 0:
+                    movieScale = read(body + 12); write(UInt32(seconds * Double(movieScale)), at: body + 16)
+                case "tkhd" where data[body] == 0:
+                    write(UInt32(seconds * Double(movieScale)), at: body + 20)
+                case "mdhd" where data[body] == 0:
+                    write(UInt32(seconds * Double(read(body + 12))), at: body + 16)
+                default: break
+                }
+                offset += size
+            }
+        }
+        walk(data.startIndex, data.endIndex)
+        try data.write(to: url)
+    }
+
     /// The sample remuxed into another container, cached per process.
     static func sample(as name: String, format: String, video: Bool = true, audio: Bool = true,
                        options: [String: String] = [:]) throws -> URL {

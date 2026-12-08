@@ -369,6 +369,30 @@ final class FTPlayerControlPlaybackTests: DecodeBackendTestCase {
     }
 
 
+    func testAudioPastDeclaredDurationFinishesAtDuration() throws {
+        // Camera MP4s can declare a shorter duration than their audio PTS reach:
+        // video and header end at 3 s, AAC packets continue to 8 s.
+        let url = try SyntheticMedia.cached("audio-past-declared-duration.mp4") {
+            try SyntheticMedia.write(SyntheticMedia.Spec(duration: 3, audio: SyntheticMedia.Audio(sampleRate: 8_000),
+                                                         audioDuration: 8, muxerOptions: ["use_editlist": "0"]), to: $0)
+            try SyntheticMedia.declareMP4Duration(3, in: $0)
+        }
+        let s = try start(url, cache: nil, policy: .ffmpeg)
+        try assertPlayback(s)
+        let duration = s.player.duration
+        try require(duration < 4, "Fixture header did not declare the short duration: \(duration)")
+        var latestTime = s.player.currentTime
+        let finished = until(duration + 2) {
+            latestTime = max(latestTime, s.player.currentTime)
+            return s.finished > 0 || s.failure != nil
+        }
+        XCTAssertLessThanOrEqual(latestTime, duration + 0.05, "Current time ran past the declared duration")
+        try require(finished, "Playback kept running after the declared duration, at \(s.player.currentTime) of \(duration)")
+        XCTAssertNil(s.failure)
+        XCTAssertEqual(s.player.state, .finished)
+        XCTAssertEqual(s.player.currentTime, duration, accuracy: 0.001)
+    }
+
     func testExplicitSeekAtFinishedStateThenImmediatePlayKeepsTarget() throws {
         let s = try start(try fixture("short-mpeg4-mp2.avi"), cache: nil, policy: .ffmpeg)
         try assertPlayback(s)

@@ -1250,7 +1250,8 @@ class FTDecoder: NSObject {
 
     private func updateProgressByAudio() {
         if !playbackFinished, formatContext?.audioEnable == true {
-            progress = currentAudioFrame?.position ?? 0
+            let position = currentAudioFrame?.position ?? 0
+            progress = duration > 0 ? min(duration, position) : position
         }
     }
 

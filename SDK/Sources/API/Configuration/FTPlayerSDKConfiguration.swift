@@ -182,6 +182,8 @@ public enum FTPlayerSDKConfiguration {
         static let maximumSeekPreroll: TimeInterval = 50
         static let fallbackSeekBackoff: TimeInterval = 1
         static let endSeekRetryWindow: TimeInterval = 1
+        /// MP4/MOV packets starting this far past the declared duration end the input.
+        static let declaredEndTolerance: TimeInterval = 1
         static let timestampOutlierDurationMultiplier = 2.0
         static let avioBufferBytes: Int32 = 32 * 1024
     }
