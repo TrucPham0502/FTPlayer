@@ -80,12 +80,13 @@ final class ReviewObserver: FTPlayerDeletegate {
     var progress: [Double] = [], playable: [Double] = []
     var states: [FTPlayerState] = []
     var ready = 0, finished = 0, errors = 0
+    var readyDurations: [TimeInterval] = []
     func player(_ player: FTPlayer, didChangeState state: FTPlayerState) { states.append(state) }
     func player(_ player: FTPlayer, didUpdateProgress value: TimeInterval) { progress.append(value) }
     func player(_ player: FTPlayer, didUpdatePlayable value: TimeInterval) { playable.append(value) }
     func player(_ player: FTPlayer, didUpdateBufferProgress value: Double) {}
     func player(_ player: FTPlayer, didUpdateDownloadProgress value: Double) {}
-    func playerReadyToPlay(_ player: FTPlayer, duration: TimeInterval) { ready += 1 }
+    func playerReadyToPlay(_ player: FTPlayer, duration: TimeInterval) { ready += 1; readyDurations.append(duration) }
     func playerDidFinish(_ player: FTPlayer) { finished += 1 }
     func player(_ player: FTPlayer, didFail error: Error) { errors += 1 }
     func playerBufferingStart(_ player: FTPlayer) {}
@@ -124,7 +125,7 @@ final class BoundaryEngine: PlaybackEngine {
     var videoDecodingPolicy: FTVideoDecodingPolicy = .automatic
     var playbackRate: Float = 1
     var minBufferedDuration: TimeInterval = 2
-    let duration: TimeInterval = 120
+    var duration: TimeInterval = 120
     let presentationSize = CGSize(width: 640, height: 360)
     let bitrate: TimeInterval = 100_000
     let mediaInfo: FTPlayerMediaInfo? = nil

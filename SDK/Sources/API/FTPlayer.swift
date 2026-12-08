@@ -345,7 +345,7 @@ public class FTPlayer : NSObject {
     var playableTime: TimeInterval = 0 {
         didSet {
             requireMainThread()
-            playableTime = min(max(0, playableTime), duration)
+            playableTime = min(max(0, playableTime), engineDuration)
             guard playableTime != oldValue else { return }
             let value = playableTime
             let fraction = bufferProgress
@@ -392,8 +392,19 @@ public class FTPlayer : NSObject {
     /// Current playback position in seconds, on the same zero-based timeline as seek.
     public var currentTime: TimeInterval { progress }
 
+    /// Zero when the source declares no duration.
     public var duration: TimeInterval {
+        return Self.knownDuration(engineDuration) ?? 0
+    }
+
+    private var engineDuration: TimeInterval {
         return engine?.duration ?? stoppedCache?.duration ?? 0
+    }
+
+    /// The demuxer reports AV_NOPTS_VALUE as TimeInterval(MAXFLOAT) for its internal
+    /// clamps. That value is finite but out of Int range, so it never leaves the SDK.
+    static func knownDuration(_ value: TimeInterval) -> TimeInterval? {
+        return value.isFinite && value < TimeInterval(Float.greatestFiniteMagnitude) ? value : nil
     }
 
     /// Buffered endpoint as a fraction of duration. Advances within a playback
@@ -658,7 +669,7 @@ public class FTPlayer : NSObject {
         // Later queue updates must start from this target, not the old EOF/end.
         if decoder.seekEnable, generation == requestGeneration, seekCompletionRevision == requestRevision,
            !currentPlaybackFailed {
-            playableTime = min(max(0, time), duration)
+            playableTime = min(max(0, time), engineDuration)
         }
     }
 
@@ -761,7 +772,7 @@ extension FTPlayer: FTDecoderDelegate {
             player.trace("ready duration=\(decoder.duration) size=\(decoder.presentationSize) video=\(decoder.videoEnable) audio=\(decoder.audioEnable)")
             player.prepareToken = true
             player.state = .readyToPlay
-            let duration = decoder.duration
+            let duration = Self.knownDuration(decoder.duration) ?? 0
             let info = decoder.mediaInfo
             let videoEnabled = decoder.videoEnable
             for step in [FTPlayerPreparationState.readingMediaInfo, .mediaInfoRead, .publishingMediaInfo] {
@@ -792,7 +803,7 @@ extension FTPlayer: FTDecoderDelegate {
         guard let seekToken = progressEventGate.token(for: decoder) else { return }
         receive(from: decoder) { player in
             guard !player.currentPlaybackFailed, player.progressEventGate.accepts(seekToken) else { return }
-            player.playableTime = decoder.duration
+            if let end = Self.knownDuration(decoder.duration) { player.playableTime = end }
         }
     }
 
@@ -800,7 +811,7 @@ extension FTPlayer: FTDecoderDelegate {
         guard let seekToken = progressEventGate.token(for: decoder) else { return }
         receive(from: decoder) { player in
             guard !player.currentPlaybackFailed, player.progressEventGate.accepts(seekToken), decoder.playbackFinished else { return }
-            player.playableTime = decoder.duration
+            if let end = Self.knownDuration(decoder.duration) { player.playableTime = end }
             player.state = .finished
             player.trace("playback finished")
             player.dispatchEvent {

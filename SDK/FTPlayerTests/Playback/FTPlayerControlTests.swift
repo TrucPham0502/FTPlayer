@@ -254,6 +254,44 @@ final class FTPlayerControlTests: UnitTestCase {
         XCTAssertEqual(sink.lastPresentationTime, 5)
     }
 
+    /// FFmpeg reports AV_NOPTS_VALUE as TimeInterval(MAXFLOAT). Apps convert reported
+    /// durations with Int(_:), which traps on that finite but out-of-range sentinel.
+    func testUnknownDurationIsReportedAsZeroAndPlayableStaysFinite() throws {
+        for sentinel in [TimeInterval(MAXFLOAT), .infinity, .nan] {
+            let report = playToEndOfFile(engineDuration: sentinel)
+            XCTAssertEqual(report.ready, [0], "readyToPlay duration for \(sentinel)")
+            XCTAssertEqual(report.duration, 0, "duration for \(sentinel)")
+            XCTAssertEqual(report.bufferProgress, 0, "bufferProgress for \(sentinel)")
+            XCTAssertEqual(report.playable.last, 15, "EOF must keep the furthest known endpoint for \(sentinel)")
+            XCTAssertTrue(report.playable.allSatisfy { Int(exactly: $0) != nil }, "\(sentinel): \(report.playable)")
+        }
+    }
+
+    func testKnownDurationIsReportedUnchanged() throws {
+        let report = playToEndOfFile(engineDuration: 120)
+        XCTAssertEqual(report.ready, [120])
+        XCTAssertEqual(report.duration, 120)
+        XCTAssertEqual(report.playable.last, 120)
+        XCTAssertEqual(report.bufferProgress, 1)
+    }
+
+    private func playToEndOfFile(engineDuration: TimeInterval)
+        -> (ready: [TimeInterval], duration: TimeInterval, bufferProgress: Double, playable: [Double]) {
+        let engine = BoundaryEngine(), observer = ReviewObserver()
+        engine.duration = engineDuration
+        let player = FTPlayer(contentURL: URL(fileURLWithPath: "/unit-test-source-identity.mp4"),
+                              components: BoundaryFactory(engine: engine, audio: BoundaryAudioOutput()))
+        defer { player.stop() }
+        player.delegate = observer; player.replaceVideo()
+        engine.delegate?.decoderDidPrepareToDecodeFrames(engine)
+        player.decoder(engine, didChangeValueOfProgress: 12)
+        player.decoder(engine, didChangeValueOfBufferedDuration: 3)
+        pump(0.05)
+        player.decoderDidEndOfFile(engine)
+        pump(0.05)
+        return (observer.readyDurations, player.duration, player.bufferProgress, observer.playable)
+    }
+
     func testCurrentFinishAfterSeekStillDeliversOnce() throws {
         let engine = BoundaryEngine(), observer = ReviewObserver()
         let player = FTPlayer(contentURL: URL(string: "https://example.invalid/video.mp4")!,

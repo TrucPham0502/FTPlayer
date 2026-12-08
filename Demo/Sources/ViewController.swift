@@ -461,7 +461,10 @@ final class ViewController: UIViewController, UIDocumentPickerDelegate, FTPlayer
         FTPlayerDiagnostic.shared.flush()
     }
     @objc private func backward() { if let p = player { aov.seek(to: max(0, p.progress - 10)) } }
-    @objc private func forward() { if let p = player { aov.seek(to: min(p.duration, p.progress + 10)) } }
+    @objc private func forward() {
+        guard let p = player else { return }
+        aov.seek(to: p.duration > 0 ? min(p.duration, p.progress + 10) : p.progress + 10)
+    }
     @objc private func scrubStart() { scrubbing = true }
     @objc private func scrubEnd() {
         scrubbing = false
