@@ -201,7 +201,7 @@ public enum FTPlayerSDKConfiguration {
     public enum Diagnostics {
         /// Runtime override: FTPlayerDiagnostic.shared.isEnabled.
         public static let enabledByDefault = false
-        static let sdkVersion = "1.0.1"
+        static let sdkVersion = "1.0.2"
         static let logDirectoryName = "FTPlayerLogs"
         static let maximumLogBytes = 8 * 1024 * 1024
         static let maximumLogFiles = 12
