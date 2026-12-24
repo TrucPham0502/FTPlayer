@@ -212,6 +212,7 @@ final class ViewController: UIViewController, UIDocumentPickerDelegate, FTPlayer
     private let rateSelector = UISegmentedControl(items: ["0.5×", "1×", "2×", "4×", "8×", "16×"])
     private let decoderSelector = UISegmentedControl(items: ["Auto", "FFmpeg", "Hardware"])
     private let cacheSwitch = UISwitch()
+    private let proxySwitch = UISwitch()
     /// AOV smart playback; also the player's statistics delegate, whose values the FPS label shows.
     private let aov = AOVSmartRateController()
     private let aovSwitch = UISwitch()
@@ -318,12 +319,16 @@ final class ViewController: UIViewController, UIDocumentPickerDelegate, FTPlayer
         cacheLabel.text = "HTTP cache (áp dụng khi mở video)"
         cacheLabel.font = .systemFont(ofSize: 13)
         cacheSwitch.isOn = true
+        let proxyLabel = UILabel()
+        proxyLabel.text = "Proxy hệ thống (áp dụng khi mở video)"
+        proxyLabel.font = .systemFont(ofSize: 13)
+        proxySwitch.isOn = FTPlayer.usesSystemProxy
         let testStreamsButton = button("Link test", #selector(chooseTestStream))
         let openRow = row([button("Mở URL", #selector(openURL)), button("Chọn file", #selector(chooseFile)), button("Video mẫu", #selector(openSample)), testStreamsButton])
         let controls = row([button("−10s", #selector(backward)), playButton, button("+10s", #selector(forward))])
         let audioControls = row([muteButton, button("Stop", #selector(stop))])
         let aovControls = makeAOVControls()
-        let stack = UIStackView(arrangedSubviews: [title, renderer, frameRateLabel, aovControls, urlField, openRow, row([cacheLabel, cacheSwitch]), status, errorLogView, preparationLabel, preparationBar, preparationHistoryView, mediaInfoLabel, progressLabel, buffer, cacheProgressLabel, cacheProgress, slider, controls, audioControls, rateSelector, decoderSelector, notesField, button("Xuất log / Share", #selector(exportLogs)), hint])
+        let stack = UIStackView(arrangedSubviews: [title, renderer, frameRateLabel, aovControls, urlField, openRow, row([cacheLabel, cacheSwitch]), row([proxyLabel, proxySwitch]), status, errorLogView, preparationLabel, preparationBar, preparationHistoryView, mediaInfoLabel, progressLabel, buffer, cacheProgressLabel, cacheProgress, slider, controls, audioControls, rateSelector, decoderSelector, notesField, button("Xuất log / Share", #selector(exportLogs)), hint])
         stack.axis = .vertical
         stack.spacing = 12
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -357,6 +362,7 @@ final class ViewController: UIViewController, UIDocumentPickerDelegate, FTPlayer
         next.isVideoContentChangeMeasurementEnabled = true
         next.isMuted = muted
         next.useCache = cacheSwitch.isOn
+        FTPlayer.usesSystemProxy = proxySwitch.isOn
         next.rate = [Float(0.5), 1, 2, 4, 8, 16][rateSelector.selectedSegmentIndex]
         next.videoDecodingPolicy = [FTVideoDecodingPolicy.automatic, .ffmpeg, .hardware][decoderSelector.selectedSegmentIndex]
         next.delegate = self

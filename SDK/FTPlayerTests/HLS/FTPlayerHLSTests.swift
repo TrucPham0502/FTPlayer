@@ -7,6 +7,9 @@ import libavformat
 
 final class FTPlayerHLSTests: UnitTestCase {
     func testDiscontinuityPeriodsPreserveUnsignedSequenceAndInheritedKey() throws {
+        let readSettings = SystemHTTPProxy.readSettings
+        defer { SystemHTTPProxy.readSettings = readSettings }
+        SystemHTTPProxy.readSettings = { nil } // A proxy on the test machine would move these URLs to loopback.
         let text = "#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXT-X-MEDIA-SEQUENCE:9223372036854775807\n#EXT-X-KEY:METHOD=AES-128,URI=\"key\"\n#EXTINF:10,\nfirst.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:10,\nsecond.ts\n#EXT-X-ENDLIST\n"
         let manifest = try XCTUnwrap(FTIndependentHLS.parse(Data(text.utf8), source: URL(string: "https://example.invalid/index.m3u8")!))
         let cache = try FTPlaybackCacheSession()
@@ -19,6 +22,31 @@ final class FTPlayerHLSTests: UnitTestCase {
         let overflowing = text.replacingOccurrences(of: "9223372036854775807", with: "18446744073709551615")
         let native = try XCTUnwrap(FTIndependentHLS.parse(Data(overflowing.utf8), source: manifest.source))
         XCTAssertNil(native.periods, "An overflowing sequence must not enter SDK period arithmetic")
+    }
+
+    func testUncachedDiscontinuityPeriodsUseLoopbackOnlyBehindProxy() throws {
+        let readSettings = SystemHTTPProxy.readSettings, allowed = SystemHTTPProxy.isAllowed
+        defer { SystemHTTPProxy.readSettings = readSettings; SystemHTTPProxy.isAllowed = allowed }
+        let text = "#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXT-X-KEY:METHOD=AES-128,URI=\"key\"\n#EXTINF:10,\nfirst.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:10,\nsecond.ts\n#EXT-X-ENDLIST\n"
+        let manifest = try XCTUnwrap(FTIndependentHLS.parse(Data(text.utf8), source: URL(string: "https://example.invalid/index.m3u8")!))
+        func periods() throws -> [String] {
+            let session = try FTPlaybackCacheSession()
+            defer { session.close() }
+            let hls = try FTIndependentHLS(manifest: manifest, session: session, cache: false, timeout: 3)
+            defer { hls.close() }
+            return try (0..<2).map { try String(contentsOf: session.directory.appendingPathComponent("period-\($0).m3u8"), encoding: .utf8) }
+        }
+        SystemHTTPProxy.isAllowed = true
+        SystemHTTPProxy.readSettings = { ["HTTPSEnable": 1, "HTTPSProxy": "proxy.test", "HTTPSPort": 80] }
+        for period in try periods() {
+            XCTAssertFalse(period.contains("example.invalid"), "FFmpeg would open this URL without the proxy")
+            XCTAssertEqual(period.components(separatedBy: "http://127.0.0.1:").count, 3, "Key and segment")
+        }
+        SystemHTTPProxy.isAllowed = false
+        for period in try periods() { XCTAssertFalse(period.contains("127.0.0.1")) }
+        SystemHTTPProxy.isAllowed = true
+        SystemHTTPProxy.readSettings = { nil }
+        for period in try periods() { XCTAssertFalse(period.contains("127.0.0.1")) }
     }
 
     func testHLSMasterChoosesFirstVariantAndDefaultAudioInItsGroup() throws {

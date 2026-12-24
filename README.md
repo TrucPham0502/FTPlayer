@@ -283,6 +283,10 @@ Unit test không chạy được trên đích My Mac (Designed for iPad); các c
 Hardware recovery 2026-10-22: đã sửa đứng hình HLS 60 fps ở 16×, đồng bộ bỏ frame trễ và phục hồi lỗi H264 bằng keyframe trên hardware. 55 ca hardware + 48 FFmpeg + 24 API/control/mute pass trên Mac; xem `Validation/MacHardware/SUMMARY.md`. URL PrivatePlayback cũ trả 500 đã được cấp lại qua API cho cùng clip; cấu hình test local dùng URL mới.
 
 
+## Proxy hệ thống
+
+SDK mặc định dùng HTTP proxy của máy (Cài đặt → Wi-Fi → Configure Proxy → Manual) cho mọi kết nối HTTP/HTTPS. Đặt `FTPlayer.usesSystemProxy = false` trước khi mở video để kết nối thẳng; thuộc tính áp dụng cho mọi player. Khi tắt cache, kết nối do FFmpeg mở chưa đi qua proxy tự động (PAC). HLS `.ts` có `#EXT-X-DISCONTINUITY` khi đi qua proxy vẫn dùng cache tạm trên máy dù `useCache = false`; cache này xoá khi đóng video.
+
 ## Cache khi seek và mất mạng
 
 Đặt `player.useCache = true` trước khi mở video; demo đã bật sẵn HTTP cache. Seek đầu/giữa/cuối đọc lại byte đã lưu trên máy, chỉ tải khoảng còn thiếu. Mất mạng vẫn phát/seek được vùng đã cache; đến phần thiếu thì buffering và tự tải/phát tiếp khi kết nối trở lại. Stop hủy chờ ngay. Cache giữ trong phiên player; Stop/Play cùng link giữ cache, đổi link/deinit xoá cache. Cache hỗ trợ HTTP file và HLS VOD: TS, fMP4, MP4 độc lập, media/master playlist, byte range, init map thay đổi và AES-128 identity. Master dùng variant đầu và audio DEFAULT/AUTOSELECT cùng group; timeline cache là phần có đủ video, audio, map và key. Tài nguyên dùng chung cơ chế cache theo URL + byte range, không phân nhánh theo link Apple/Mux. Live, DRM, GAP/DEFINE và external VIDEO group chưa thuộc phạm vi disk cache này; DASH chưa có demuxer trong binary hiện tại.

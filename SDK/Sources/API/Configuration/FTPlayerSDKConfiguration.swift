@@ -136,6 +136,7 @@ public enum FTPlayerSDKConfiguration {
     }
 
     enum Network {
+        static let systemProxyEnabledByDefault = true
         static let readTimeout: TimeInterval = 30
         static let minimumReadTimeout: TimeInterval = 0.01
         static let minimumOpeningTimeout: TimeInterval = 0.001

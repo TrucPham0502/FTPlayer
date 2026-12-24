@@ -424,6 +424,13 @@ public class FTPlayer : NSObject {
         return engine?.cachedFraction ?? stoppedCache?.fraction ?? 0
     }
 
+    /// Whether every player follows the device's HTTP proxy. Off connects directly.
+    /// Safe to change from any thread; set it before opening a source.
+    public static var usesSystemProxy: Bool {
+        get { SystemHTTPProxy.isAllowed }
+        set { SystemHTTPProxy.isAllowed = newValue }
+    }
+
     /// HTTP file cache belongs to this player session. Stop/replay keeps it;
     /// replaceVideo(with: aDifferentURL) or deinit removes it.
     public var useCache: Bool = FTPlayerSDKConfiguration.Playback.cacheEnabledByDefault { willSet { requireMainThread() } }

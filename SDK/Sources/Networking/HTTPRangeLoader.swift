@@ -13,6 +13,7 @@ class HTTPRangeLoader {
     init(url: URL) {
         self.url = url
         let config = URLSessionConfiguration.default
+        SystemHTTPProxy.configure(config)
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
         self.session = URLSession(configuration: config)
     }

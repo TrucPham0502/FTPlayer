@@ -31,6 +31,7 @@
 		36B67F8038194EAB419E2606 /* FTPlayer.h in Headers */ = {isa = PBXBuildFile; fileRef = F55418187496655635A7784D /* FTPlayer.h */; settings = {ATTRIBUTES = (Public, ); }; };
 		3B26F396C71595A5961C6C21 /* PlaybackPreparationWorkflow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91CAA988CFA5576132488C20 /* PlaybackPreparationWorkflow.swift */; };
 		3E0D86343802897A09B46F35 /* HTTPDataLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 048499BD81E3DBC5DB9B65EE /* HTTPDataLoader.swift */; };
+		5F0A7E343802897A09B46F35 /* SystemHTTPProxy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F0A7EBD81E3DBC5DB9B65EE /* SystemHTTPProxy.swift */; };
 		41151B53626D4DFA75B03E0B /* libavfilter.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 01181812E463EEFEF9A5B153 /* libavfilter.xcframework */; };
 		4185D751A27C656EEBCFED00 /* FTPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3971215BFAEB25749633991C /* FTPlayer.swift */; };
 		423101918E3A2306385305F2 /* MetalVideoRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CB0D098332B09AC11AEF826 /* MetalVideoRenderer.swift */; };
@@ -164,6 +165,7 @@
 /* Begin PBXFileReference section */
 		01181812E463EEFEF9A5B153 /* libavfilter.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = libavfilter.xcframework; path = Vendor/FFmpeg/libavfilter.xcframework; sourceTree = "<group>"; };
 		048499BD81E3DBC5DB9B65EE /* HTTPDataLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HTTPDataLoader.swift; sourceTree = "<group>"; };
+		5F0A7EBD81E3DBC5DB9B65EE /* SystemHTTPProxy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemHTTPProxy.swift; sourceTree = "<group>"; };
 		04E30FA6C827E713692BBCA9 /* libavutil.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = libavutil.xcframework; path = Vendor/FFmpeg/libavutil.xcframework; sourceTree = "<group>"; };
 		06C82D396A9645CE7DDFC2E0 /* PlaybackTelemetry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackTelemetry.swift; sourceTree = "<group>"; };
 		074E278E45AE3FF10486C262 /* VideoToolbox.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = VideoToolbox.framework; path = System/Library/Frameworks/VideoToolbox.framework; sourceTree = SDKROOT; };
@@ -676,6 +678,7 @@
 			children = (
 				0E08DED3E22EA79415C2E39B /* HTTPByteRangeLoader.swift */,
 				048499BD81E3DBC5DB9B65EE /* HTTPDataLoader.swift */,
+				5F0A7EBD81E3DBC5DB9B65EE /* SystemHTTPProxy.swift */,
 				B97B57B33C1318CBEA9B5CF2 /* HTTPRangeLoader.swift */,
 				EAF0C27CB417F15AECFB4BB9 /* HTTPStreamingLoading.swift */,
 				4B9BA6B4D25F7388C0587682 /* StreamingLoader.swift */,
@@ -968,6 +971,7 @@
 				F4C289FF866D4B2FC31D3111 /* FTYUVTools.swift in Sources */,
 				49E97D5DA6C9F3CD246712CB /* HTTPByteRangeLoader.swift in Sources */,
 				3E0D86343802897A09B46F35 /* HTTPDataLoader.swift in Sources */,
+				5F0A7E343802897A09B46F35 /* SystemHTTPProxy.swift in Sources */,
 				F18D9163E256A5C49ABF17E4 /* HTTPRangeLoader.swift in Sources */,
 				74167E79C3ED42296C29C69B /* HTTPStreamingLoading.swift in Sources */,
 				423101918E3A2306385305F2 /* MetalVideoRenderer.swift in Sources */,

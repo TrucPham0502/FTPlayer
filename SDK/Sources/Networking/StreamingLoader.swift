@@ -40,6 +40,7 @@ class StreamingLoader: NSObject {
         self.url = url
         super.init()
         let config = URLSessionConfiguration.ephemeral
+        SystemHTTPProxy.configure(config)
         config.urlCache = nil
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
         // Callbacks wake user-initiated proxy reads; don't inherit the caller's (e.g. utility prefetch) QoS.
@@ -213,6 +214,7 @@ final class HTTPResourceSizeProbe: NSObject, URLSessionDataDelegate {
     init(timeout: TimeInterval = FTPlayerSDKConfiguration.Network.metadataProbeTimeout) {
         super.init()
         let config = URLSessionConfiguration.ephemeral
+        SystemHTTPProxy.configure(config)
         config.urlCache = nil
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
         config.timeoutIntervalForRequest = timeout

@@ -286,10 +286,14 @@ final class FTIndependentHLS: HLSCaching {
     init(manifest: Manifest, session: any PlaybackCacheSession, cache: Bool, timeout: Double, onPreparation: ((FTPlayerPreparationState) -> Void)? = nil, onProgress: ((Double) -> Void)? = nil, cacheName: String = "", normalizeDiscontinuities: Bool = true) throws {
         joinedPeriods = normalizeDiscontinuities ? manifest.periods : nil
         self.onProgress = onProgress; self.onPreparation = onPreparation
-        self.manifest = manifest; self.session = session; revision = session.currentRevision; cacheEnabled = cache
+        self.manifest = manifest; self.session = session; revision = session.currentRevision
         let extra = manifest.auxiliary ?? (manifest.initialization.map { [Auxiliary(url: $0, byteRange: manifest.initializationRange, isKey: false)] } ?? [])
         auxiliary = extra
         let urls = manifest.segments.map { $0.url } + extra.map { $0.url }
+        // FFmpeg cannot pass a proxy down to period playlists. Behind one, read
+        // them through URLSession and the temporary session cache instead.
+        let cache = cache || joinedPeriods != nil && urls.contains { SystemHTTPProxy.address(for: $0) != nil }
+        cacheEnabled = cache
         let ranges = manifest.segments.map { $0.byteRange } + extra.map { $0.byteRange }
         let keys = urls.indices.map { Self.resourceKey(urls[$0], ranges[$0]) }
         resourceURLs = urls
@@ -348,6 +352,8 @@ final class FTIndependentHLS: HLSCaching {
                 let url = proxyBase.map { $0 + "\(index).mp4" } ?? segment.url.absoluteString
                 let escaped = url.replacingOccurrences(of: "'", with: "'\\''")
                 text += "file '\(escaped)'\nduration \(segment.duration)\n"
+                // The concat demuxer does not share its io_open with child files.
+                if !cache, let proxy = SystemHTTPProxy.address(for: segment.url) { text += "option http_proxy \(proxy)\n" }
             }
         }
         if let periods = joinedPeriods {

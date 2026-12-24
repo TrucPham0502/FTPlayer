@@ -16,6 +16,7 @@ struct HTTPDataLoader: HTTPDataLoading {
     func load(_ url: URL, timeout: TimeInterval, interrupted: () -> Bool) throws -> HTTPDataResponse {
         guard !interrupted() else { throw URLError(.cancelled) }
         let config = URLSessionConfiguration.ephemeral
+        SystemHTTPProxy.configure(config)
         config.timeoutIntervalForRequest = timeout
         config.timeoutIntervalForResource = timeout
         let session = URLSession(configuration: config)

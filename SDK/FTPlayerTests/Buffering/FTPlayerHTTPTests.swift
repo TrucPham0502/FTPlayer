@@ -6,6 +6,21 @@ import libavcodec
 @testable import FTPlayer
 
 final class FTPlayerHTTPTests: UnitTestCase {
+    func testSystemHTTPProxyAddressFollowsSettings() throws {
+        let settings: [String: Any] = ["HTTPEnable": 1, "HTTPProxy": "proxy.test", "HTTPPort": 80,
+                                       "HTTPSEnable": 1, "HTTPSProxy": "secure.test", "HTTPSPort": 8080,
+                                       "ExceptionsList": ["*.internal.test"]]
+        func address(_ url: String, _ settings: [String: Any]?) throws -> String? {
+            SystemHTTPProxy.address(for: try XCTUnwrap(URL(string: url)), settings: settings)
+        }
+        XCTAssertEqual(try address("http://media.test/a.mp4", settings), "http://proxy.test:80")
+        XCTAssertEqual(try address("https://media.test/a.mp4", settings), "http://secure.test:8080")
+        XCTAssertNil(try address("https://cdn.internal.test/a.mp4", settings))
+        XCTAssertNil(try address("http://127.0.0.1:8080/a.mp4", settings))
+        XCTAssertNil(try address("rtsp://media.test/live", settings))
+        XCTAssertNil(try address("https://media.test/a.mp4", [:]))
+        XCTAssertNil(try address("https://media.test/a.mp4", nil))
+    }
     func testLoadControlHysteresisRateAndSizePriority() {
         let config = FTPlayerLoadControlConfiguration(minimumBufferDuration:20,maximumBufferDuration:50,targetBufferBytes:1000)
         var control = FTPlayerLoadControl(configuration:config)

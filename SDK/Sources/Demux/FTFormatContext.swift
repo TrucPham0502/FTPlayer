@@ -193,6 +193,13 @@ class FTFormatContext {
         }
     }
 
+    /// A custom io_open disables FFmpeg's persistent HLS connections, so install
+    /// it only when the system has an HTTP proxy.
+    private func useSystemProxy(_ context: UnsafeMutablePointer<AVFormatContext>?) {
+        guard SystemHTTPProxy.isEnabled else { return }
+        context?.pointee.io_open = ffmpeg_proxy_io_open
+    }
+
     private func openInput(timeoutSeconds: Int, useCache: Bool = FTPlayerSDKConfiguration.Demux.cacheEnabledByDefault) -> NSError? {
         inputTimeoutSeconds = timeoutSeconds
         let beganOpening = ProcessInfo.processInfo.systemUptime
@@ -262,6 +269,7 @@ class FTFormatContext {
                 return error
             }
         } else {
+            useSystemProxy(formatContext)
             result = avformat_open_input(&formatContext, contentURL.absoluteString, nil, &opts.rawPointer)
         }
         av_dict_free(&opts.rawPointer)
@@ -324,18 +332,22 @@ class FTFormatContext {
         }) {
             let budget = max(FTPlayerSDKConfiguration.Network.minimumReadTimeout, Double(timeoutSeconds) - (ProcessInfo.processInfo.systemUptime - beganOpening))
             hls = try FTHLSMasterCache(configuration: configuration, session: cacheSession!, cache: useCache, timeout: budget, onPreparation: onPreparationState, onProgress: progress)
-        } else { return avformat_open_input(&formatContext, contentURL.absoluteString, nil, &options) }
+        } else {
+            useSystemProxy(formatContext)
+            return avformat_open_input(&formatContext, contentURL.absoluteString, nil, &options)
+        }
         independentHLS = hls
         hls.setPlaybackRate(playbackRate)
         av_dict_set(&options, "safe", "0", 0)
         av_dict_set(&options, "allowed_extensions", "ALL", 0)
         av_dict_set(&options, "extension_picky", "0", 0) // Cache URI suffixes do not define the container.
-        av_dict_set(&options, "protocol_whitelist", "file,http,https,tcp,tls,crypto", 0)
+        av_dict_set(&options, "protocol_whitelist", "file,http,https,httpproxy,tcp,tls,crypto", 0)
         if hls.inputFormatName == "concat" {
             // Preserve each declared period's bounds through packet/frame
             // metadata so decoded PCM can be clipped without dropping codec input.
             av_dict_set(&options, "segment_time_metadata", "1", 0)
         }
+        if !useCache { useSystemProxy(formatContext) } // Cached media is read from loopback.
         return avformat_open_input(&formatContext, hls.file.path, av_find_input_format(hls.inputFormatName), &options)
     }
 
@@ -487,11 +499,12 @@ class FTFormatContext {
         guard candidate != nil else { return false }
         candidate?.pointee.interrupt_callback.callback = ffmpeg_interrupt_callback
         candidate?.pointee.interrupt_callback.opaque = Unmanaged.passUnretained(self).toOpaque()
+        if let previous = formatContext { candidate?.pointee.io_open = previous.pointee.io_open }
         var options: OpaquePointer?
         av_dict_set(&options, "safe", "0", 0)
         av_dict_set(&options, "allowed_extensions", "ALL", 0)
         av_dict_set(&options, "extension_picky", "0", 0)
-        av_dict_set(&options, "protocol_whitelist", "file,http,https,tcp,tls,crypto", 0)
+        av_dict_set(&options, "protocol_whitelist", "file,http,https,httpproxy,tcp,tls,crypto", 0)
         if hls.inputFormatName == "concat" { av_dict_set(&options, "segment_time_metadata", "1", 0) }
         av_dict_set(&options, "rw_timeout", "\(inputTimeoutSeconds * 1000000)", 0)
         configureNetworkRecovery(&options)
@@ -954,6 +967,29 @@ class FTFormatContext {
         destroy()
         Console.log("FTFormatContext release")
     }
+}
+
+private let ffmpegDefaultIOOpen = { () -> (@convention(c) (UnsafeMutablePointer<AVFormatContext>?, UnsafeMutablePointer<UnsafeMutablePointer<AVIOContext>?>?, UnsafePointer<CChar>?, Int32, UnsafeMutablePointer<OpaquePointer?>?) -> Int32)? in
+    let context = avformat_alloc_context()
+    defer { avformat_free_context(context) }
+    return context?.pointee.io_open
+}()
+
+/// Adds the system proxy to each remote URL a demuxer opens, including segments and keys.
+private func ffmpeg_proxy_io_open(context: UnsafeMutablePointer<AVFormatContext>?, pb: UnsafeMutablePointer<UnsafeMutablePointer<AVIOContext>?>?,
+                                  url: UnsafePointer<CChar>?, flags: Int32, options: UnsafeMutablePointer<OpaquePointer?>?) -> Int32 {
+    guard let open = ffmpegDefaultIOOpen else { return -1 }
+    guard let url, let target = URL(string: String(cString: url)), let proxy = SystemHTTPProxy.address(for: target) else {
+        return open(context, pb, url, flags, options)
+    }
+    if let options {
+        av_dict_set(options, "http_proxy", proxy, 0)
+        return open(context, pb, url, flags, options)
+    }
+    var local: OpaquePointer?
+    defer { av_dict_free(&local) }
+    av_dict_set(&local, "http_proxy", proxy, 0)
+    return open(context, pb, url, flags, &local)
 }
 
 func ffmpeg_interrupt_callback(ctx: UnsafeMutableRawPointer?) -> Int32 {
