@@ -1,4 +1,5 @@
 # Build products and local validation captures
+/.build/
 /build/
 /SDK/build/
 /DerivedData/
