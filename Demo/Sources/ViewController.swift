@@ -681,6 +681,11 @@ final class ViewController: UIViewController, UIDocumentPickerDelegate, FTPlayer
         updateCacheProgress(player) // Warm cache has no download callbacks.
         slider.isEnabled = duration > 0 && duration.isFinite && duration < Double(Float.greatestFiniteMagnitude)
     }
+    func player(_ player: FTPlayer, didUpdateDuration duration: TimeInterval) {
+        guard player === self.player else { return }
+        updateTimeLabel(player)
+        if !scrubbing && duration > 0 { slider.value = Float(player.currentTime / duration) }
+    }
     func playerDidFinish(_ player: FTPlayer) {
         guard player === self.player, player.state != .failed else { return }; status.text = "Đã phát xong"
     }

@@ -51,7 +51,11 @@ final class FTIndependentHLS: HLSCaching {
             self.auxiliary = auxiliary; self.playlist = playlist
         }
     }
-    private struct Resource: Codable { var total: Int64 = 0; var cached: Int64 = 0 }
+    private struct Resource: Codable {
+        var total: Int64 = 0; var cached: Int64 = 0
+        /// Duration declared by the file's own header; 0 when it has none.
+        var headerDuration: Double?
+    }
     let manifest: Manifest
     private let joinedPeriods: [[Int]]?
     let file: URL
@@ -92,20 +96,24 @@ final class FTIndependentHLS: HLSCaching {
     private let metadataProbe: HTTPResourceSizeProbe
     private let onProgress: ((Double) -> Void)?
     private let onPreparation: ((FTPlayerPreparationState) -> Void)?
-    var duration: Double { manifest.segments.reduce(0) { $0 + $1.duration } }
+    private let segmentTimeline: FTIndependentTimeline
+    private let durationProbe = MP4HeaderDurationProbe()
+    private var activeDurationProbes = 0
+    private var probedDurations = Set<String>()
+    var timeline: FTIndependentTimeline? { joinedPeriods == nil && inputFormatName == "concat" ? segmentTimeline : nil }
+    var duration: Double { segmentTimeline.duration }
     var maximumSegmentDuration: Double { manifest.segments.map { $0.duration }.max() ?? 0 }
     var inputFormatName: String { joinedPeriods == nil && (manifest.playlist != nil || manifest.initialization != nil) ? "hls" : "concat" }
     func seekPeriod(for time: Double) -> HLSSeekPeriod? {
-        guard inputFormatName == "concat" else { return nil }
+        guard let joinedPeriods else { return nil }
         var position = 0.0, lastStart = 0.0
-        let durations = joinedPeriods?.map { indices in indices.reduce(0.0) { $0 + manifest.segments[$1].duration } }
-            ?? manifest.segments.map(\.duration)
+        let durations = joinedPeriods.map { indices in indices.reduce(0.0) { $0 + manifest.segments[$1].duration } }
         for duration in durations {
             lastStart = position
-            if time < position + duration { return HLSSeekPeriod(start: position, nativePlaylist: joinedPeriods != nil) }
+            if time < position + duration { return HLSSeekPeriod(start: position) }
             position += duration
         }
-        return HLSSeekPeriod(start: lastStart, nativePlaylist: joinedPeriods != nil)
+        return HLSSeekPeriod(start: lastStart)
     }
     private static func resourceKey(_ url: URL, _ range: CachedRange?) -> String {
         url.absoluteString + (range.map { "\n\($0.start)-\($0.end)" } ?? "")
@@ -285,6 +293,7 @@ final class FTIndependentHLS: HLSCaching {
 
     init(manifest: Manifest, session: any PlaybackCacheSession, cache: Bool, timeout: Double, onPreparation: ((FTPlayerPreparationState) -> Void)? = nil, onProgress: ((Double) -> Void)? = nil, cacheName: String = "", normalizeDiscontinuities: Bool = true) throws {
         joinedPeriods = normalizeDiscontinuities ? manifest.periods : nil
+        segmentTimeline = FTIndependentTimeline(durations: manifest.segments.map(\.duration))
         self.onProgress = onProgress; self.onPreparation = onPreparation
         self.manifest = manifest; self.session = session; revision = session.currentRevision
         let extra = manifest.auxiliary ?? (manifest.initialization.map { [Auxiliary(url: $0, byteRange: manifest.initializationRange, isKey: false)] } ?? [])
@@ -306,7 +315,10 @@ final class FTIndependentHLS: HLSCaching {
         openDeadline = ProcessInfo.processInfo.systemUptime + timeout
         metadataProbe = HTTPResourceSizeProbe()
         resources = ranges.map { Resource(total: $0.map { $0.end - $0.start + 1 } ?? 0) }
-        if cache, let data = try? Data(contentsOf: indexFile), let values = try? JSONDecoder().decode([Resource].self, from: data), values.count == resources.count { resources = values }
+        if cache, let data = try? Data(contentsOf: indexFile), let values = try? JSONDecoder().decode([Resource].self, from: data), values.count == resources.count {
+            resources = values
+            for index in manifest.segments.indices { if let length = values[index].headerDuration, length > 0 { segmentTimeline.update(length: length, at: index) } }
+        }
         var proxyBase: String?
         if cache {
             let parameters = NWParameters.tcp
@@ -441,6 +453,7 @@ final class FTIndependentHLS: HLSCaching {
             resources[alias].cached = bytes
             if total > 0 { resources[alias].total = total }
         }
+        learnDurationLocked(worker, index)
         let resourceBudget = min(loadControl.targetBytes, max(FTPlayerSDKConfiguration.Cache.minimumReadAheadBytes, total))
         persistLocked(); lock.unlock()
         // A proxy request can create its worker before metadata probing finishes.
@@ -464,14 +477,12 @@ final class FTIndependentHLS: HLSCaching {
     var ranges: [FTPlayerCachedTimeRange] {
         lock.withLock {
             guard cacheEnabled else { return [] }
-            var values: [FTPlayerCachedTimeRange] = [], position = 0.0
-            for (i, segment) in manifest.segments.enumerated() {
-                let end = position + segment.duration
+            var values: [FTPlayerCachedTimeRange] = []
+            for (i, (position, end)) in segmentTimeline.periods.enumerated() {
                 if mediaIsCached(i, resources) {
                     if let last = values.last, abs(last.end-position) < FTPlayerSDKConfiguration.Precision.hlsRangeMergeTolerance { values[values.count-1] = FTPlayerCachedTimeRange(start: last.start, end: end) }
                     else { values.append(FTPlayerCachedTimeRange(start: position, end: end)) }
                 }
-                position = end
             }
             return values
         }
@@ -481,11 +492,9 @@ final class FTIndependentHLS: HLSCaching {
     var diagnostics: [String: Int64] {
         let current = lock.withLock { (Array(workers.values), resources, loadControl, lastMediaAhead, rate, playbackPosition,
                                        completedTransferCounters, Array(prefetch.values)) }
-        var time = 0.0, windowBytes: Int64 = 0
-        for (i,segment) in manifest.segments.enumerated() {
-            let end = time+segment.duration
+        var windowBytes: Int64 = 0
+        for (i,(time,end)) in segmentTimeline.periods.enumerated() {
             if end > current.5 && time < current.5+current.2.configuration.maximumBufferDuration { windowBytes += current.1[i].total }
-            time = end
         }
         let media = current.1.prefix(manifest.segments.count)
         var result = ["hlsReadAheadTargetBytes": windowBytes, "hlsKnownSizeSegments": Int64(media.filter { $0.total > 0 }.count), "hlsTotalBytes": current.1.reduce(0) { $0 + $1.total }, "hlsSegments": Int64(manifest.segments.count), "hlsCachedSegments": Int64(media.filter { $0.total > 0 && $0.cached >= $0.total }.count), "hlsCachedBytes": current.1.reduce(0) { $0 + $1.cached }]
@@ -518,6 +527,7 @@ final class FTIndependentHLS: HLSCaching {
     }
     // Caller holds lock, and has removed the worker's last active reference.
     private func retireWorkerLocked(_ worker: CacheWorker) {
+        if let index = resourceURLs.indices.first(where: { matches(worker, $0) }) { learnDurationLocked(worker, index) }
         worker.close()
         let values = worker.diagnosticSnapshot
         for key in Self.transferCounterKeys { completedTransferCounters[key, default: 0] += values[key] ?? 0 }
@@ -549,7 +559,7 @@ final class FTIndependentHLS: HLSCaching {
         worker.onProgress = { [weak self, weak worker] _ in if let worker { self?.update(worker, index: index) } }
         return worker
     }
-    private func schedulePrefetch() { prefetchQueue.async { [weak self] in self?.refillPrefetch() } }
+    private func schedulePrefetch() { prefetchQueue.async { [weak self] in self?.refillPrefetch(); self?.refillDurationProbes() } }
     private func dependencies(_ index: Int) -> [Int] {
         manifest.segments[index].dependencies ?? (manifest.initialization == nil ? [] : [0])
     }
@@ -564,10 +574,9 @@ final class FTIndependentHLS: HLSCaching {
         var release: [(Int, CacheWorker)] = []
         var wanted = Set<Int>(), bytesAhead: Int64 = 0
         let endTime = playbackPosition+loadControl.configuration.maximumBufferDuration
-        var position = 0.0, mediaAhead = 0.0
-        for (i,segment) in manifest.segments.enumerated() {
-            let end = position+segment.duration
-            defer { position = end }
+        let periods = segmentTimeline.periods
+        var mediaAhead = 0.0
+        for (i,(position,end)) in periods.enumerated() {
             guard end > playbackPosition, position < endTime else { continue }
             if mediaIsCached(i, resources) && position <= playbackPosition+mediaAhead+FTPlayerSDKConfiguration.Cache.playableRangeTolerance {
                 mediaAhead = end-playbackPosition
@@ -577,11 +586,8 @@ final class FTIndependentHLS: HLSCaching {
         lastMediaAhead = mediaAhead
         let loading = loadControl.shouldLoad(mediaAhead:mediaAhead,bytesAhead:bytesAhead,rate:rate)
         if loading {
-            position = 0
             var planned: Int64 = 0
-            for (i,segment) in manifest.segments.enumerated() {
-                let end = position+segment.duration
-                defer { position = end }
+            for (i,(position,end)) in periods.enumerated() {
                 guard end > playbackPosition, position < endTime else { continue }
                 if planned >= loadControl.targetBytes && !loadControl.configuration.prioritizesTimeOverSize { break }
                 wanted.insert(i); planned += max(1,resources[i].total)
@@ -696,13 +702,61 @@ final class FTIndependentHLS: HLSCaching {
         prefetchQueue.async { [weak self] in self?.refillMetadataProbes() }
         schedulePrefetch()
     }
+    /// Playback starts with the declared durations; real ones arrive later. Files
+    /// being downloaded or already cached reveal theirs from the stored bytes, so
+    /// only the others, once the server is known to have them, cost a request.
+    private func refillDurationProbes() {
+        lock.lock(); defer { lock.unlock() }
+        guard timeline != nil, !opening, !closed, !session.isClosed, session.currentRevision == revision else { return }
+        for index in manifest.segments.indices {
+            guard activeDurationProbes < FTPlayerSDKConfiguration.HLS.maximumHeaderProbes else { return }
+            let resource = resources[index], key = resourceKeys[index]
+            guard resource.headerDuration == nil, resourceRanges[index] == nil, !probedDurations.contains(key) else { continue }
+            if cacheEnabled {
+                guard resource.total > 0, resource.cached < resource.total,
+                      !prefetch.values.contains(where: { matches($0, index) }), !workers.values.contains(where: { matches($0, index) }) else { continue }
+            }
+            probedDurations.insert(key)
+            activeDurationProbes += 1
+            durationProbe.duration(of: resourceURLs[index]) { [weak self] value in
+                guard let self else { return }
+                self.lock.withLock {
+                    self.activeDurationProbes -= 1
+                    if let value { self.setDurationLocked(value, index) }
+                }
+                self.prefetchQueue.async { [weak self] in self?.refillDurationProbes() }
+            }
+        }
+    }
+    private func learnDurationLocked(_ worker: CacheWorker, _ index: Int) {
+        guard timeline != nil, index < manifest.segments.count, resources[index].headerDuration == nil, resourceRanges[index] == nil else { return }
+        var offset: Int64 = 0
+        for _ in 0..<FTPlayerSDKConfiguration.HLS.maximumHeaderReads {
+            let length = FTPlayerSDKConfiguration.HLS.headerReadBytes
+            guard let block = worker.cachedData(at: offset, maximum: length),
+                  block.count == length || offset + Int64(block.count) == worker.knownFileSize else { return }
+            switch MP4HeaderDurationProbe.parse(block) {
+            case .duration(let value): setDurationLocked(value, index); return
+            case .skip(let distance) where distance <= Int64.max - Int64(length) - offset: offset += distance
+            default: setDurationLocked(0, index); return
+            }
+        }
+        setDurationLocked(0, index)
+    }
+    private func setDurationLocked(_ value: Double, _ index: Int) {
+        for alias in resourceIndicesByKey[resourceKeys[index]] ?? [] where alias < manifest.segments.count {
+            resources[alias].headerDuration = value
+            if value > 0 { segmentTimeline.update(length: value, at: alias) }
+        }
+        if cacheEnabled { persistLocked() }
+    }
     func cancelReads() { lock.withLock { Array(workers.values) }.forEach { $0.cancelRead() } }
     func resumeReads() { lock.withLock { lastFailure = nil; return Array(workers.values) }.forEach { $0.resumeRead() } }
     func close() {
         lock.lock(); guard !closed else { lock.unlock(); return }; persistLocked(); closed = true
         let all = Array(connections.keys), warm = Array(prefetch.values); prefetch.removeAll()
         warm.forEach { retireWorkerLocked($0) }; lock.unlock()
-        listener?.cancel(); metadataProbe.close(); all.forEach { finish($0) }
+        listener?.cancel(); metadataProbe.close(); durationProbe.close(); all.forEach { finish($0) }
     }
     deinit { close() }
 }

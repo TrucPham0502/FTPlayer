@@ -424,6 +424,10 @@ class FTDecoder: NSObject {
             guard let self else { return }
             self.delegate?.decoder(self, didUpdateDownloadProgress: fraction)
         }
+        formatContext?.onDurationChange = { [weak self] in
+            guard let self else { return }
+            self.delegate?.decoderDidChangeDuration(self)
+        }
         formatContext?.onPreparationState = { [weak self] state in
             guard let self, !self.closed else { return }
             self.delegate?.decoder(self, didChangePreparationState: state)

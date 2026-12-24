@@ -2,7 +2,6 @@ import Foundation
 
 struct HLSSeekPeriod {
     let start: Double
-    let nativePlaylist: Bool
 }
 
 protocol HLSCaching: AnyObject {
@@ -11,6 +10,8 @@ protocol HLSCaching: AnyObject {
     var duration: Double { get }
     var maximumSegmentDuration: Double { get }
     func seekPeriod(for time: Double) -> HLSSeekPeriod?
+    /// Non-nil when complete files are joined and their real lengths may move them.
+    var timeline: FTIndependentTimeline? { get }
     var fraction: Double { get }
     var ranges: [FTPlayerCachedTimeRange] { get }
     var diagnostics: [String: Int64] { get }
@@ -27,6 +28,7 @@ protocol HLSCaching: AnyObject {
 
 extension HLSCaching {
     func seekPeriod(for time: Double) -> HLSSeekPeriod? { nil }
+    var timeline: FTIndependentTimeline? { nil }
 }
 
 /// Resolves the first declared variant and its default audio rendition. The SDK
@@ -54,6 +56,7 @@ final class FTHLSMasterCache: HLSCaching {
     func seekPeriod(for time: Double) -> HLSSeekPeriod? {
         children.count == 1 ? children[0].seekPeriod(for: time) : nil
     }
+    var timeline: FTIndependentTimeline? { children.count == 1 ? children[0].timeline : nil }
     var duration: Double { children.first?.duration ?? 0 }
     var maximumSegmentDuration: Double { children.first?.maximumSegmentDuration ?? 0 }
 

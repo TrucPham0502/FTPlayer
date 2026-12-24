@@ -68,6 +68,7 @@ class FTFormatContext {
     private var _cachedTimeRanges: [FTPlayerCachedTimeRange] = []
     var cachedTimeRanges: [FTPlayerCachedTimeRange] { independentHLS?.ranges ?? cacheTimelineLock.withLock { _cachedTimeRanges } }
     var onDownloadProgress: ((Double) -> Void)?
+    var onDurationChange: (() -> Void)?
     var onPreparationState: ((FTPlayerPreparationState) -> Void)?
 
     var mediaInfo: FTPlayerMediaInfo? {
@@ -337,6 +338,7 @@ class FTFormatContext {
             return avformat_open_input(&formatContext, contentURL.absoluteString, nil, &options)
         }
         independentHLS = hls
+        hls.timeline?.onDurationChange = { [weak self] in self?.onDurationChange?() }
         hls.setPlaybackRate(playbackRate)
         av_dict_set(&options, "safe", "0", 0)
         av_dict_set(&options, "allowed_extensions", "ALL", 0)
@@ -525,6 +527,7 @@ class FTFormatContext {
         // Clear the interrupted-read latch independently of a physical byte seek.
         cacheIOContext?.resumeRead()
         independentHLS?.resumeReads()
+        let filePosition = independentHLS?.timeline?.seek(to: time)
         setPlaybackPosition(time)
         if time == 0, independentHLS != nil {
             // Native HLS seeks in its DTS timeline. A stream whose initial DTS
@@ -615,12 +618,11 @@ class FTFormatContext {
             return reopenIndependentInput()
         }
         let fallbackTimestamp: Int64
-        if let period = independentHLS?.seekPeriod(for: time) {
-            // A TS child may support timestamp/byte seeking without a complete
-            // keyframe index. Begin at its period boundary and decode preroll.
-            // A native HLS child must be selected at its exact boundary; one
-            // tick earlier asks the preceding child to seek beyond its end.
-            let boundary = max(0, period.start - (period.nativePlaylist ? 0 : 1 / Double(AV_TIME_BASE)))
+        // Begin at the start of the joined file or period and decode preroll. A TS
+        // child may support seeking without a complete keyframe index, and must be
+        // selected at its exact boundary; one tick earlier asks the preceding child
+        // to seek beyond its end.
+        if let boundary = filePosition ?? independentHLS?.seekPeriod(for: time)?.start {
             fallbackTimestamp = Int64((boundary + startTime) * Double(AV_TIME_BASE))
         } else {
             fallbackTimestamp = segmentPreroll > 0 ? Int64((max(0, time - segmentPreroll) + startTime) * Double(AV_TIME_BASE)) : ts
@@ -698,7 +700,11 @@ class FTFormatContext {
 
     func readFrame(_ packet: UnsafeMutablePointer<AVPacket>?) -> Int32 {
         if independentNeedsReopen { return -Int32(EAGAIN) }
-        let result = av_read_frame(formatContext, packet)
+        var result = av_read_frame(formatContext, packet)
+        while result >= 0, let packet, !placeOnPublicTimeline(packet) {
+            av_packet_unref(packet)
+            result = av_read_frame(formatContext, packet)
+        }
         if result >= 0, let packet, startsAfterDeclaredEnd(packet) {
             av_packet_unref(packet)
             return FT_AVERROR_EOF
@@ -718,7 +724,40 @@ class FTFormatContext {
             error = failure
             return -Int32(EIO)
         }
+        if result == FT_AVERROR_EOF, delegate?.formatContextNeedInterrupt(self) != true { independentHLS?.timeline?.finish() }
         return result
+    }
+
+    /// Moves a packet of a joined file from its declared position to the one that
+    /// follows the real end of the previous file. Returns false for audio that
+    /// belongs nowhere on that timeline.
+    private func placeOnPublicTimeline(_ packet: UnsafeMutablePointer<AVPacket>) -> Bool {
+        guard let timeline = independentHLS?.timeline,
+              let stream = formatContext?.pointee.streams[Int(packet.pointee.stream_index)] else { return true }
+        var size = 0, metadata: OpaquePointer?
+        guard let data = av_packet_get_side_data(packet, AV_PKT_DATA_STRINGS_METADATA, &size),
+              av_packet_unpack_dictionary(data, size, &metadata) >= 0 else { return true }
+        defer { av_dict_free(&metadata) }
+        let timestamp = packet.pointee.pts != FT_AV_NOPTS_VALUE ? packet.pointee.pts : packet.pointee.dts
+        guard let entry = av_dict_get(metadata, "lavf.concatdec.start_time", nil, 0),
+              let startUS = Double(String(cString: entry.pointee.value)), timestamp != FT_AV_NOPTS_VALUE else { return true }
+        let timebase = Double(stream.pointee.time_base.num) / Double(stream.pointee.time_base.den)
+        let isAudio = stream.pointee.codecpar.pointee.codec_type == AVMEDIA_TYPE_AUDIO
+        let fileStart = startUS / Double(AV_TIME_BASE), start = Double(timestamp) * timebase
+        let length = packet.pointee.duration > 0 ? Double(packet.pointee.duration) * timebase : isAudio ? 0 : 1 / max(1, videoFPS)
+        guard let offset = timeline.offset(fileStart: fileStart, packetStart: start, packetEnd: start + length, isAudio: isAudio) else { return false }
+        let ticks = Int64((offset / timebase).rounded())
+        if packet.pointee.pts != FT_AV_NOPTS_VALUE { packet.pointee.pts += ticks }
+        if packet.pointee.dts != FT_AV_NOPTS_VALUE { packet.pointee.dts += ticks }
+        if isAudio {
+            // The audio decoder trims PCM to these bounds. The declared end no
+            // longer applies: the next file starts after the real one.
+            av_dict_set(&metadata, "lavf.concatdec.start_time", "\(Int64((fileStart + offset) * Double(AV_TIME_BASE)))", 0)
+            av_dict_set(&metadata, "lavf.concatdec.duration", "\(Int64(FTPlayerSDKConfiguration.HLS.maximumSegmentDuration) * Int64(AV_TIME_BASE))", 0)
+            if let packed = av_packet_pack_dictionary(metadata, &size),
+               av_packet_add_side_data(packet, AV_PKT_DATA_STRINGS_METADATA, packed, size) < 0 { av_free(packed) }
+        }
+        return true
     }
 
     /// MP4/MOV headers declare where the media ends. Camera recordings can carry

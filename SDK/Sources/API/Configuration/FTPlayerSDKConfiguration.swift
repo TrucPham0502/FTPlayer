@@ -25,6 +25,8 @@ public enum FTPlayerSDKConfiguration {
         /// Minimum spacing between checks for each video statistics callback: wall-clock seconds
         /// at 1× or slower, divided by the rate above 1× so a check covers the same media time.
         static let videoStatisticsNotificationInterval: TimeInterval = 0.5
+        static let durationNotificationInterval: TimeInterval = 0.5
+        static let durationNotificationThreshold: TimeInterval = 0.001
         /// Media seconds after the last output frame covered by `upcomingTimelineFramesPerSecond`.
         static let upcomingFrameRateWindow: TimeInterval = 3
         static let cachePositionInterval: TimeInterval = 0.25
@@ -197,6 +199,10 @@ public enum FTPlayerSDKConfiguration {
         static let proxyHeaderReadBytes = 8192
         static let maximumProxyHeaderBytes = 32 * 1024
         static let resourceReadBytes = 65_536
+        static let segmentSeekInset: TimeInterval = 0.001
+        static let maximumHeaderProbes = 2
+        static let maximumHeaderReads = 4
+        static let headerReadBytes = 256
     }
 
     public enum Diagnostics {

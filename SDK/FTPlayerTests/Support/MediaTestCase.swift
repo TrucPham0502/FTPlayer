@@ -16,6 +16,9 @@ final class PlaybackSession: FTPlayerDeletegate {
     var mediaInfoEvents: [FTPlayerMediaInfo] = []
     var onMediaInfo: (() -> Void)?
     var onReady: (() -> Void)?
+    var readyDuration: TimeInterval?
+    var durationUpdatedBeforeReady = false
+    var durationUpdates: [(value: TimeInterval, property: TimeInterval, uptime: TimeInterval)] = []
     var onPreparation: ((FTPlayer, FTPlayerPreparationState) -> Void)?
     var preparationCompleteBeforeFrame = false
     var metadataWasBeforeReady = true
@@ -59,7 +62,12 @@ final class PlaybackSession: FTPlayerDeletegate {
     }
     func playerReadyToPlay(_ player: FTPlayer, duration: TimeInterval) {
         callback(); metadataWasBeforeReady = metadataWasBeforeReady && !mediaInfoEvents.isEmpty; ready = true
+        readyDuration = duration
         onReady?()
+    }
+    func player(_ player: FTPlayer, didUpdateDuration duration: TimeInterval) {
+        callback(); durationUpdatedBeforeReady = durationUpdatedBeforeReady || !ready
+        durationUpdates.append((duration, player.duration, ProcessInfo.processInfo.systemUptime))
     }
     func playerDidFinish(_ player: FTPlayer) {
         callback(); finished += 1

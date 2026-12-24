@@ -40,12 +40,14 @@
 		4429D7F92843FDDB144F6A3C /* AVFoundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 130FBD3C4D7EAD37C0539ECD /* AVFoundation.framework */; };
 		44D29CB7BC0B8B142F82B16F /* FTFrame.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74D6EA52FEB2EF9B112E8627 /* FTFrame.swift */; };
 		4662F0058C475FA88D5E8C16 /* FTIndependentHLS.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66D7A391519D3C5F49F7531D /* FTIndependentHLS.swift */; };
+		4662F0058C475FA88D5EC002 /* FTIndependentTimeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66D7A391519D3C5F49F7C002 /* FTIndependentTimeline.swift */; };
 		49635AB14EDB8EBBE8D96376 /* libavformat.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 9B93C34860BFA0693699DA68 /* libavformat.xcframework */; };
 		49E97D5DA6C9F3CD246712CB /* HTTPByteRangeLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E08DED3E22EA79415C2E39B /* HTTPByteRangeLoader.swift */; };
 		4AC67317FB56B61705A2F60B /* StreamingLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B9BA6B4D25F7388C0587682 /* StreamingLoader.swift */; };
 		505CB27B061948D6C9FE7B48 /* libavutil.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 04E30FA6C827E713692BBCA9 /* libavutil.xcframework */; };
 		53253E4E26122D1D2A143EDA /* FTHEVCVideoToolBox.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCD5BBF3C581548B01197E07 /* FTHEVCVideoToolBox.swift */; };
 		54246EF4FB6C60AB7DA0581C /* FTPlayerHLSTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7568D612FEC66967320DBBB3 /* FTPlayerHLSTests.swift */; };
+		54246EF4FB6C60AB7DA05C01 /* FTPlayerSegmentJoinTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7568D612FEC66967320DBC01 /* FTPlayerSegmentJoinTests.swift */; };
 		54B4E8CDB82B1B3400CB871F /* PlaybackTelemetry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06C82D396A9645CE7DDFC2E0 /* PlaybackTelemetry.swift */; };
 		58BF5D0E3116FFA222EA3D20 /* PlaybackLifecycleController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 908F6B9A5A832C97A802D04B /* PlaybackLifecycleController.swift */; };
 		5B30D50D335B5FBE3BF65D24 /* FTPlayerSmokeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A900EE227E21D9E63B44E000 /* FTPlayerSmokeTests.swift */; };
@@ -216,6 +218,7 @@
 		63F1BC7938009BDA2DC968ED /* PlaybackCacheSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackCacheSession.swift; sourceTree = "<group>"; };
 		65EB8CD96D0D4D72E832B89B /* FTPlayerLoadControlConfiguration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FTPlayerLoadControlConfiguration.swift; sourceTree = "<group>"; };
 		66D7A391519D3C5F49F7531D /* FTIndependentHLS.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FTIndependentHLS.swift; sourceTree = "<group>"; };
+		66D7A391519D3C5F49F7C002 /* FTIndependentTimeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FTIndependentTimeline.swift; sourceTree = "<group>"; };
 		6BBEFC273DEBF9EB108AAB26 /* FTVideoDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FTVideoDecoder.swift; sourceTree = "<group>"; };
 		6FCD5F4B41526F3ADC0E57DC /* FTAudioManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FTAudioManager.swift; sourceTree = "<group>"; };
 		6FF4117425A37620F63B0D38 /* PlaybackEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackEngine.swift; sourceTree = "<group>"; };
@@ -224,6 +227,7 @@
 		746EF02B5D28080C6EB9705A /* MetalVideoShader.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; path = MetalVideoShader.metal; sourceTree = "<group>"; };
 		74D6EA52FEB2EF9B112E8627 /* FTFrame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FTFrame.swift; sourceTree = "<group>"; };
 		7568D612FEC66967320DBBB3 /* FTPlayerHLSTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FTPlayerHLSTests.swift; sourceTree = "<group>"; };
+		7568D612FEC66967320DBC01 /* FTPlayerSegmentJoinTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FTPlayerSegmentJoinTests.swift; sourceTree = "<group>"; };
 		7595F9AEAF2929EC88A817F5 /* FTPlayerHTTPTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FTPlayerHTTPTests.swift; sourceTree = "<group>"; };
 		7A4AF90F0C62924398888BF7 /* CacheTimelineIndex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CacheTimelineIndex.swift; sourceTree = "<group>"; };
 		7C82422158BE52F0DCB7054E /* FTTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FTTools.swift; sourceTree = "<group>"; };
@@ -445,6 +449,7 @@
 			isa = PBXGroup;
 			children = (
 				7568D612FEC66967320DBBB3 /* FTPlayerHLSTests.swift */,
+				7568D612FEC66967320DBC01 /* FTPlayerSegmentJoinTests.swift */,
 				C029C56FDD7004E44150618E /* FTPlayerHLSPlaybackTests.swift */,
 				8303F39AA993B371E03D814E /* FTPlayerCapturedMediaRegressionTests.swift */,
 			);
@@ -593,6 +598,7 @@
 				EE84CA76A58FBB44CED03A2A /* FTHLSMasterCache.swift */,
 				C010E84B9C7B8BE0B8128664 /* FTHLSMediaPlaylist.swift */,
 				66D7A391519D3C5F49F7531D /* FTIndependentHLS.swift */,
+				66D7A391519D3C5F49F7C002 /* FTIndependentTimeline.swift */,
 			);
 			path = HLS;
 			sourceTree = "<group>";
@@ -887,6 +893,7 @@
 				7C999FF40BC56CD3BE4651C9 /* FTPlayerFormatTests.swift in Sources */,
 				D5B3027D8C16F415A9EB63C0 /* FTPlayerFrameRateTests.swift in Sources */,
 				54246EF4FB6C60AB7DA0581C /* FTPlayerHLSTests.swift in Sources */,
+				54246EF4FB6C60AB7DA05C01 /* FTPlayerSegmentJoinTests.swift in Sources */,
 				A17D67C5C073B42FE0B23A59 /* FTPlayerHTTPTests.swift in Sources */,
 				DCF4E82DD671925B479C5608 /* FTPlayerHighRateLoadTests.swift in Sources */,
 				5B30D50D335B5FBE3BF65D24 /* FTPlayerSmokeTests.swift in Sources */,
@@ -937,6 +944,7 @@
 				FB6558D615227F512CFE43AA /* FTHLSMasterCache.swift in Sources */,
 				923139167612D80A5FF5B7E4 /* FTHLSMediaPlaylist.swift in Sources */,
 				4662F0058C475FA88D5E8C16 /* FTIndependentHLS.swift in Sources */,
+				4662F0058C475FA88D5EC002 /* FTIndependentTimeline.swift in Sources */,
 				70D20782B248091EE38A465A /* FTMediaRendererView.swift in Sources */,
 				0297CE6BDE690987F3704DA0 /* FTMetadata.swift in Sources */,
 				B1B9578A35F9EE684C2BF208 /* FTPLFImage.swift in Sources */,

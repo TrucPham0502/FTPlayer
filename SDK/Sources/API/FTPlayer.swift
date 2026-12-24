@@ -123,6 +123,10 @@ public class FTPlayer : NSObject {
     public private(set) var mediaInfo: FTPlayerMediaInfo?
     private let preparationWorkflow = PlaybackPreparationWorkflow()
     private var renderedFrames = 0
+    /// The duration the app knows; nil until ready.
+    private var publishedDuration: TimeInterval?
+    private var durationPublicationPending = false
+    private var lastDurationWall: TimeInterval = 0
     private var lastFrameTime: TimeInterval = 0
     private var lastOutputVideoPTS: TimeInterval?
     private var rateTraceRevision = 0
@@ -155,6 +159,24 @@ public class FTPlayer : NSObject {
         }
         if immediatelyOnMain && Thread.isMainThread { delivery() }
         else { DispatchQueue.main.async(execute: delivery) }
+    }
+    /// Real lengths arrive in bursts. Report the latest total, not every step.
+    private func scheduleDurationPublication() {
+        guard publishedDuration != nil, !durationPublicationPending else { return }
+        durationPublicationPending = true
+        let eventGeneration = generation
+        let wait = lastDurationWall + FTPlayerSDKConfiguration.Playback.durationNotificationInterval - ProcessInfo.processInfo.systemUptime
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, wait)) { [weak self] in
+            guard let self, self.generation == eventGeneration else { return }
+            self.durationPublicationPending = false
+            let value = self.duration
+            guard !self.currentPlaybackFailed, let published = self.publishedDuration,
+                  abs(value - published) >= FTPlayerSDKConfiguration.Playback.durationNotificationThreshold else { return }
+            self.publishedDuration = value
+            self.lastDurationWall = ProcessInfo.processInfo.systemUptime
+            self.trace("duration \(published) -> \(value)")
+            self.playbackObserver?.player(self, didUpdateDuration: value)
+        }
     }
     private func requireMainThread() {
         precondition(Thread.isMainThread, "FTPlayer must be accessed on the main thread")
@@ -719,6 +741,8 @@ extension FTPlayer {
         progress = 0
         playableTime = 0
         prepareToken = false
+        publishedDuration = nil
+        durationPublicationPending = false
     }
 
     private func cleanAudio() {
@@ -802,6 +826,9 @@ extension FTPlayer: FTDecoderDelegate {
             decoder.playbackRate = player.rate
             if player.playing { player.play() }
             else { decoder.pause(); player.state = .suspend }
+            player.publishedDuration = duration
+            // Preparation observers above may have let a newer total arrive.
+            player.scheduleDurationPublication()
             player.playbackObserver?.playerReadyToPlay(player, duration: duration)
         }
     }
@@ -891,6 +918,10 @@ extension FTPlayer: FTDecoderDelegate {
         receive(from: decoder) { player in
             player.dispatchEvent { $0.progressObserver?.player($0, didUpdateDownloadProgress: fraction) }
         }
+    }
+
+    func decoderDidChangeDuration(_ decoder: any PlaybackEngine) {
+        receive(from: decoder) { $0.scheduleDurationPublication() }
     }
 
     func decoder(_ decoder: any PlaybackEngine, didChangeValueOfProgress progress: TimeInterval) {

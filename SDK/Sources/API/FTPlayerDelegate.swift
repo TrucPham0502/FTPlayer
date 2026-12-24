@@ -3,6 +3,10 @@ import Foundation
 public protocol FTPlayerPlaybackDelegate: AnyObject {
     func player(_ player: FTPlayer, didChangeState state: FTPlayerState)
     func playerReadyToPlay(_ player: FTPlayer, duration: TimeInterval)
+    /// `player.duration` changed after ready. Independent HLS files can be longer
+    /// than their playlist says, so the total is corrected while playing, and a
+    /// later seek can change it again. Delivered at most once per 0.5 seconds.
+    func player(_ player: FTPlayer, didUpdateDuration duration: TimeInterval)
     func playerDidFinish(_ player: FTPlayer)
     func player(_ player: FTPlayer, didFail error: Error)
     func playerBufferingStart(_ player: FTPlayer)
@@ -44,6 +48,7 @@ public typealias FTPlayerDeletegate = FTPlayerPlaybackDelegate & FTPlayerProgres
 public extension FTPlayerPlaybackDelegate {
     func player(_ player: FTPlayer, didChangeState state: FTPlayerState) {}
     func playerReadyToPlay(_ player: FTPlayer, duration: TimeInterval) {}
+    func player(_ player: FTPlayer, didUpdateDuration duration: TimeInterval) {}
     func playerDidFinish(_ player: FTPlayer) {}
     func player(_ player: FTPlayer, didFail error: Error) {}
     func playerBufferingStart(_ player: FTPlayer) {}

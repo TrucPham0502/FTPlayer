@@ -317,8 +317,8 @@ final class FTPlayerHLSPlaybackTests: MediaTestCase {
 
     func testIndependentHLSDefaultCacheClockNeverRewindsAcrossShortDeclaredPeriods() throws {
         // Each public fixture file is 30s, while EXTINF assigns only 16s to it.
-        // Decode the file normally, but its extra PCM must not overlap the next
-        // period and move the audio master clock backwards. Leave useCache unset.
+        // The next period starts after the real end of the file, so its PCM must not
+        // overlap and move the audio master clock backwards. Leave useCache unset.
         let s = try start(try http("independent-hls.m3u8"), cache: nil, policy: .ffmpeg)
         try assertPlayback(s)
         XCTAssertFalse(s.player.useCache)
@@ -342,7 +342,7 @@ final class FTPlayerHLSPlaybackTests: MediaTestCase {
                 "maximumBackwardStep": maximumBackwardStep, "clock": s.player.currentTime])
             XCTAssertLessThanOrEqual(maximumBackwardStep, 0.05, "PCM beyond EXTINF overlapped the next file timeline")
             XCTAssertGreaterThanOrEqual(s.player.currentTime, 45)
-            XCTAssertEqual(s.player.duration, 512, accuracy: 0.01)
+            XCTAssertEqual(s.player.duration, 32 * 30, accuracy: 1, "Duration must follow the real file lengths")
             XCTAssertEqual(s.finished, 0)
             XCTAssertTrue(s.player.cachedTimeRanges.isEmpty)
         }
@@ -947,7 +947,10 @@ final class FTPlayerHLSPlaybackTests: MediaTestCase {
         let resourceBytes = Int64(try Data(contentsOf: fixture("faststart.mp4")).count)
         XCTAssertEqual(session.player.cacheProgress.cachedBytes, resourceBytes, "Repeated timeline positions must not multiply stored bytes")
         XCTAssertEqual(session.player.cacheProgress.totalBytes, resourceBytes)
-        XCTAssertEqual(session.player.cachedTimeRanges, [FTPlayerCachedTimeRange(start: 0, end: 960)])
+        let ranges = session.player.cachedTimeRanges
+        XCTAssertEqual(ranges.count, 1)
+        XCTAssertEqual(try XCTUnwrap(ranges.first).start, 0)
+        XCTAssertEqual(try XCTUnwrap(ranges.first).end, 960, accuracy: 0.05, "Positions follow the real file length")
         XCTAssertLessThanOrEqual(server!.rangeRequests.filter { $0 == "0-0" }.count, 1, "Identical resource URLs must share one metadata probe")
     }
 
@@ -1273,7 +1276,9 @@ final class FTPlayerHLSPlaybackTests: MediaTestCase {
         let s = try start(server!.url("independent-hls.m3u8"), cache: true, policy: .ffmpeg)
         s.player.pause()
         try require(until(5) { (s.player.cachedTimeRanges.first?.end ?? 0) >= 50 && s.player.downloadProgress > 0 }, "1x cache stopped at decoder buffer instead of filling its media-time window")
-        XCTAssertLessThanOrEqual(s.player.cachedTimeRanges.first?.end ?? 0,66)
+        // The 50s window spans four files of 16s EXTINF. Real lengths (30s) may arrive
+        // after they are planned, so bound the files rather than the media time.
+        XCTAssertLessThanOrEqual(try XCTUnwrap(s.player.decoder?.cacheDiagnostics["hlsCachedSegments"]),4)
         XCTAssertEqual(s.player.rate,1)
         XCTAssertGreaterThan(s.player.downloadProgress,0)
         XCTAssertLessThan(s.player.downloadProgress,1)

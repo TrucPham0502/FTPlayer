@@ -301,7 +301,7 @@ MP4 có bảng sample đầy đủ hỗ trợ timeline cache theo từng khoản
 
 ### Báo lỗi và thông tin thời gian
 
-`player.currentTime` là vị trí hiện tại (giây), cùng timeline zero-based với `progress` và `seek`; `player.duration` là tổng thời lượng. Demo hiển thị hai nhãn Current time/Duration dạng giờ:phút:giây. Log lỗi và NSError.userInfo có currentTime/duration/rate/cacheProgress.
+`player.currentTime` là vị trí hiện tại (giây), cùng timeline zero-based với `progress` và `seek`; `player.duration` là tổng thời lượng. Với HLS gồm các file MP4 độc lập, tổng này có thể được sửa sau khi ready vì file thật dài hơn `EXTINF`; `player(_:didUpdateDuration:)` trong `playbackDelegate` báo số mới trên main thread, tối đa một lần mỗi 0,5 giây, còn `mediaInfo.duration` giữ số lúc mở. Demo hiển thị hai nhãn Current time/Duration dạng giờ:phút:giây. Log lỗi và NSError.userInfo có currentTime/duration/rate/cacheProgress.
 
 Cold open cache có giới hạn 30 giây và trả NSURLErrorTimedOut nếu thiếu dữ liệu quá hạn. Sau khi đã ready, mất mạng ở phần chưa cache vẫn buffering và tự phục hồi; dữ liệu có cache vẫn đọc được. HTTP 401/403/404/410/416 là lỗi dừng phát, giữ status gốc; 408/429/5xx được retry có backoff trong ngân sách mở video hoặc tiếp tục chờ khi đã phát. Lỗi fatal gửi một callback cho mỗi lần mở video; dùng replaceVideo() để thử lại. Chạy lại `./Scripts/test.sh errors`; bằng chứng tại Validation/ErrorHandling/SUMMARY.md.
 

@@ -217,6 +217,11 @@ class CacheWorker {
     var videoURLForDiagnostics: URL { sourceURL }
     var knownFileSize: Int64 { cacheStore.totalFileSize() }
     var cachedByteRanges: [CachedRange] { cacheStore.cachedRanges() }
+    /// Bytes already stored; never waits for or starts a transfer.
+    func cachedData(at offset: Int64, maximum: Int) -> Data? {
+        let count = cacheStore.cachedByteCount(from: offset, maximum: maximum)
+        return count > 0 ? cacheStore.read(at: offset, length: count) : nil
+    }
 
     var cachedFraction: Double {
         let size = cacheStore.totalFileSize()

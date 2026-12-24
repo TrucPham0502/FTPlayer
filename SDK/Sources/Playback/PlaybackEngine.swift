@@ -20,12 +20,14 @@ protocol FTDecoderDelegate: AnyObject {
     func decoder(_ decoder: any PlaybackEngine, didChangeValueOfBufferedDuration bufferedDuration: TimeInterval)
     func decoder(_ decoder: any PlaybackEngine, didChangeValueOfProgress progress: TimeInterval)
     func decoder(_ decoder: any PlaybackEngine, didUpdateDownloadProgress fraction: Double)
+    func decoderDidChangeDuration(_ decoder: any PlaybackEngine)
     func decoder(_ decoder: any PlaybackEngine, didChangePreparationState state: FTPlayerPreparationState)
 }
 
 extension FTDecoderDelegate {
     func decoder(_ decoder: any PlaybackEngine, didChangePreparationState state: FTPlayerPreparationState) {}
     func decoder(_ decoder: any PlaybackEngine, didUpdateDownloadProgress fraction: Double) {}
+    func decoderDidChangeDuration(_ decoder: any PlaybackEngine) {}
 }
 
 protocol FTDecoderVideoOutput: AnyObject {
